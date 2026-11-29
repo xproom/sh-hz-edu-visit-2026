@@ -496,7 +496,7 @@ body { padding-bottom: calc(70px + var(--lane) + 16px + env(safe-area-inset-bott
 .qa-item .q .q-text { flex: 1; min-width: 0; background: none; color: var(--ink); height: auto; padding: 0; border-radius: 0; font-size: 1rem; line-height: 1.5; overflow-wrap: anywhere; }
 
 /* ---- 보고 탭: [일일보고 | 결과보고서] ---- */
-.bottom-nav { grid-template-columns: repeat(3, 1fr); }
+.bottom-nav { grid-template-columns: repeat(4, 1fr); }
 .seg { display: flex; gap: 4px; background: var(--navy-l); padding: 4px; border-radius: 14px; margin: 4px 0 14px; position: sticky; top: calc(70px + env(safe-area-inset-top)); z-index: 10; }
 .seg a { flex: 1; text-align: center; padding: 10px 8px; min-height: 48px; display: flex; align-items: center; justify-content: center; border-radius: 10px; text-decoration: none; font-weight: 800; color: var(--navy); transition: background .2s ease, color .2s ease, box-shadow .2s ease; }
 .seg a.on { background: #fff; color: var(--accent); box-shadow: 0 2px 8px rgba(31,39,71,.15); }
@@ -533,3 +533,22 @@ body { padding-bottom: calc(70px + var(--lane) + 16px + env(safe-area-inset-bott
   .k-tbl tr { break-inside: avoid; }
 }
 .k-sq { white-space: pre-wrap; }
+
+/* 🗣️ 중국어 회화 */
+.ph-jump { margin-top: 12px; }
+.ph-jump .btn { white-space: nowrap; flex: none; }
+.ph-set h3 { margin-top: 0; }
+.ph-list { list-style: none; margin: 0; padding: 0; }
+.ph-row { display: flex; align-items: stretch; gap: 8px; border-top: 1px dashed var(--line); padding: 8px 0; }
+.ph-row:first-child { border-top: 0; }
+.ph-main { flex: 1; text-align: left; background: none; border: 0; padding: 6px 4px; font: inherit; color: var(--ink); cursor: pointer; display: flex; flex-direction: column; gap: 2px; border-radius: 10px; }
+.ph-main:active { background: var(--navy-l); }
+.ph-ko { font-size: .9rem; color: var(--muted); }
+.ph-zh { font-size: 1.35rem; font-weight: 800; line-height: 1.35; }
+.ph-py { font-size: .88rem; color: var(--navy); }
+.ph-say { flex: none; width: 52px; min-height: 52px; border-radius: 14px; border: 1px solid var(--line); background: #fff; font-size: 1.3rem; cursor: pointer; }
+.ph-say:active { background: var(--navy-l); }
+.ph-num { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 8px; }
+.ph-num div { border: 1px solid var(--line); border-radius: 12px; padding: 8px 4px; text-align: center; display: flex; flex-direction: column; gap: 2px; }
+.ph-num .cn { font-size: 1.25rem; font-weight: 800; }
+.ph-num small { color: var(--muted); }
