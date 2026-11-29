@@ -259,8 +259,13 @@
     ${area(`note:${o.id}:insight`, '시사점 · 부산교육 적용', '배울 점, 우리 교육에 적용할 점', 4)}
 
     <h3 class="sec">📷 사진 <small class="muted">${phs.length}장</small></h3>
-    <label class="upload-zone"><span class="ico">📷</span><b>사진 찍기 · 앨범에서 올리기</b><small class="muted">여러 장 선택 가능</small>
-      <input type="file" accept="image/*" multiple hidden data-upload="${o.id}"></label>
+    <div class="upload-2">
+      <label class="upload-zone"><span class="ico">📷</span><b>사진 찍기</b><small class="muted">카메라 바로 열기</small>
+        <input type="file" accept="image/*" capture="environment" hidden data-upload="${o.id}"></label>
+      <label class="upload-zone"><span class="ico">🖼️</span><b>앨범에서 올리기</b><small class="muted">여러 장 선택 가능</small>
+        <input type="file" accept="image/*" multiple hidden data-upload="${o.id}"></label>
+    </div>
+    ${pendingHtml(o.id)}
     <div class="photo-grid">${phs.map(p => `<div class="ph"><img src="${photoUrl(p)}" alt="" loading="lazy" data-act="view">
       <input class="inp" data-photo="${p.id}" value="${esc(p.caption)}" placeholder="사진 설명">
       <div class="ph-meta"><span>${esc(p.author || '')}</span><button data-act="ph-del" data-id="${p.id}">삭제</button></div></div>`).join('')}</div>
@@ -409,38 +414,86 @@
     <a class="btn" href="#home">일정 보기</a></div>`;
 
   /* =================== 사진 =================== */
-  function resize(file, max = 1280, q = 0.78) {
-    return new Promise((res, rej) => {
-      const url = URL.createObjectURL(file); const img = new Image();
-      img.onload = () => {
-        const s = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
-        const c = document.createElement('canvas'); c.width = Math.round(img.naturalWidth * s); c.height = Math.round(img.naturalHeight * s);
-        c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(url);
-        c.toBlob(b => b ? res(b) : rej(new Error('변환 실패')), 'image/jpeg', q);
-      };
-      img.onerror = () => { URL.revokeObjectURL(url); rej(new Error('읽기 실패')); };
-      img.src = url;
-    });
+  // 큰 카메라 사진도 메모리 적게: createImageBitmap(방향 보정) → 실패하면 <img>로
+  async function resize(file, max = 1280, q = 0.75) {
+    let src, w, h, close = () => {};
+    try {
+      src = await createImageBitmap(file, { imageOrientation: 'from-image' });
+      w = src.width; h = src.height; close = () => src.close && src.close();
+    } catch (e) {
+      src = await new Promise((res, rej) => { const url = URL.createObjectURL(file); const img = new Image();
+        img.onload = () => { URL.revokeObjectURL(url); res(img); }; img.onerror = () => { URL.revokeObjectURL(url); rej(new Error('읽기 실패')); }; img.src = url; });
+      w = src.naturalWidth; h = src.naturalHeight;
+    }
+    const s = Math.min(1, max / Math.max(w, h));
+    const c = document.createElement('canvas'); c.width = Math.round(w * s); c.height = Math.round(h * s);
+    const g = c.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(src, 0, 0, c.width, c.height); close();
+    const blob = await new Promise(r => c.toBlob(r, 'image/jpeg', q));
+    c.width = c.height = 0; // 메모리 반납
+    if (!blob) throw new Error('변환 실패');
+    return blob;
   }
   const uuid = () => (crypto.randomUUID ? crypto.randomUUID() : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => { const r = Math.random() * 16 | 0; return (c === 'x' ? r : (r & 3 | 8)).toString(16); }));
-  async function upload(files, orgId) {
-    const list = Array.from(files); let ok = 0, badFile = 0, netFail = 0;
-    const o = orgById(orgId);
-    for (let i = 0; i < list.length; i++) {
-      toast(`사진 올리는 중… ${i + 1}/${list.length}`, 120000);
-      try {
-        let blob; try { blob = await resize(list[i]); } catch (e1) { badFile++; continue; } // 사진이 아니거나 열 수 없는 파일
-        const id = uuid(); const path = `${T.id}/${orgId}/${id}.jpg`;
-        const r = await fetch(`${BASE}/storage/v1/object/${BUCKET}/${path}`, { method: 'POST', headers: headers({ 'Content-Type': 'image/jpeg', 'x-upsert': 'true' }), body: blob });
-        if (!r.ok) throw new Error(await r.text());
-        const row = await sb('/rest/v1/photos', { method: 'POST', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ id, trip: T.id, org: orgId, day: o.day, caption: '', path, author: myName() }) });
-        PH.push(row[0]); ok++;
-      } catch (e) { netFail++; } // 전송 실패
-    }
-    ls.set('tm2-photos-' + T.id, PH);
-    toast(ok === list.length ? `사진 ${ok}장 저장 완료` : [`${ok}장 저장`, badFile ? `${badFile}장은 열 수 없는 파일` : '', netFail ? `${netFail}장 전송 실패(인터넷 확인 후 다시)` : ''].filter(Boolean).join(' · '), 4000);
-    render();
+
+  /* 전송 대기열 – 사진은 먼저 휴대폰(IndexedDB)에 보관하고, 인터넷이 되면 자동으로 올림.
+     로밍·와이파이가 불안정해도 사진을 잃지 않음 */
+  const QDB = { db: null,
+    open() { if (this.db) return Promise.resolve(this.db); return new Promise((res, rej) => { if (!window.indexedDB) return rej(new Error('no idb'));
+      const r = indexedDB.open('tm-photo-queue', 1); r.onupgradeneeded = () => r.result.createObjectStore('q', { keyPath: 'id' });
+      r.onsuccess = () => { this.db = r.result; res(this.db); }; r.onerror = () => rej(r.error); }); },
+    async tx(mode, fn) { const db = await this.open(); return new Promise((res, rej) => { const t = db.transaction('q', mode); const st = t.objectStore('q'); const out = fn(st); t.oncomplete = () => res(out && out.result); t.onerror = () => rej(t.error); }); },
+    put(v) { return this.tx('readwrite', st => st.put(v)); }, del(id) { return this.tx('readwrite', st => st.delete(id)); }, all() { return this.tx('readonly', st => st.getAll()); }
+  };
+  let PENDING = [];      // { id, org, day, blob, url, state: 'wait'|'send'|'fail', tries }
+  let qRunning = false;
+  const pendingHtml = orgId => { const ps = PENDING.filter(p => p.org === orgId); if (!ps.length) return '';
+    return `<div class="photo-grid pending">${ps.map(p => `<div class="ph ph-pend ${p.state}"><img src="${p.url}" alt="">
+      <div class="ph-badge">${p.state === 'send' ? '⏫ 올리는 중…' : p.state === 'fail' ? '⏸ 대기 · 인터넷 되면 자동 전송' : '⏳ 대기 중'}</div></div>`).join('')}</div>`; };
+  const refreshPending = () => { if (/^#org\//.test(location.hash)) render(false); };
+  async function fetchT(url, opt, ms) { const ac = new AbortController(); const t = setTimeout(() => ac.abort(), ms); try { return await fetch(url, Object.assign({}, opt, { signal: ac.signal })); } finally { clearTimeout(t); } }
+  async function sendOne(p) {
+    const path = `${T.id}/${p.org}/${p.id}.jpg`;
+    const r = await fetchT(`${BASE}/storage/v1/object/${BUCKET}/${path}`, { method: 'POST', headers: headers({ 'Content-Type': 'image/jpeg', 'x-upsert': 'true' }), body: p.blob }, 90000);
+    if (!r.ok) throw new Error(r.status + ' ' + (await r.text()).slice(0, 120));
+    const rr = await fetchT(`${BASE}/rest/v1/photos`, { method: 'POST', headers: headers({ 'Content-Type': 'application/json', Prefer: 'return=representation,resolution=ignore-duplicates' }),
+      body: JSON.stringify({ id: p.id, trip: T.id, org: p.org, day: p.day, caption: '', path, author: myName() }) }, 30000);
+    if (!rr.ok && rr.status !== 409) throw new Error(rr.status + ' ' + (await rr.text()).slice(0, 120));
+    const rows = rr.status === 409 ? [] : JSON.parse((await rr.text()) || '[]');
+    if (!PH.some(x => x.id === p.id)) PH.push(rows[0] || { id: p.id, trip: T.id, org: p.org, day: p.day, caption: '', path, author: myName() });
   }
+  async function runQueue() {
+    if (qRunning || !READY) return; qRunning = true;
+    let ok = 0;
+    try {
+      for (const p of PENDING.slice()) {
+        if (p.state === 'send') continue;
+        p.state = 'send'; refreshPending();
+        try { await sendOne(p); ok++; PENDING = PENDING.filter(x => x !== p); URL.revokeObjectURL(p.url); await QDB.del(p.id).catch(() => {}); }
+        catch (e) { p.state = 'fail'; p.tries = (p.tries || 0) + 1; }
+        refreshPending();
+      }
+    } finally { qRunning = false; }
+    ls.set('tm2-photos-' + T.id, PH);
+    if (ok) toast(PENDING.length ? `사진 ${ok}장 저장 · ${PENDING.length}장은 인터넷 되면 자동 전송` : `사진 ${ok}장 저장 완료`, 3500);
+    else if (PENDING.length) toast(`사진 ${PENDING.length}장 대기 중 · 휴대폰에 보관됨, 인터넷 되면 자동 전송`, 3500);
+    render(false);
+  }
+  async function upload(files, orgId) {
+    const list = Array.from(files); let bad = 0; const o = orgById(orgId);
+    for (let i = 0; i < list.length; i++) {
+      toast(`사진 준비 중… ${i + 1}/${list.length}`, 60000);
+      let blob; try { blob = await resize(list[i]); } catch (e) { bad++; continue; }
+      const p = { id: uuid(), org: orgId, day: o.day, blob, url: URL.createObjectURL(blob), state: 'wait', tries: 0, at: Date.now() };
+      PENDING.push(p); QDB.put({ id: p.id, org: p.org, day: p.day, blob, at: p.at }).catch(() => {});
+    }
+    if (bad) toast(`${bad}장은 열 수 없는 파일이라 건너뜀`, 3000);
+    refreshPending(); runQueue();
+  }
+  // 앱을 다시 열었을 때 못 보낸 사진 이어서 전송
+  QDB.all().then(items => { (items || []).forEach(it => { if (!PENDING.some(p => p.id === it.id)) PENDING.push({ id: it.id, org: it.org, day: it.day, blob: it.blob, url: URL.createObjectURL(it.blob), state: 'wait', tries: 0, at: it.at }); });
+    if (PENDING.length) { refreshPending(); runQueue(); } }).catch(() => {});
+  window.addEventListener('online', () => runQueue());
+  setInterval(() => { if (PENDING.some(p => p.state !== 'send')) runQueue(); }, 30000);
 
   /* --- 🗣️ 중국어 회화 (인터넷 없이도 동작) --- */
   let cnQuery = '';
@@ -539,7 +592,7 @@
   });
   app.addEventListener('change', e => {
     const el = e.target;
-    if (el.dataset.upload && el.files.length) upload(el.files, el.dataset.upload);
+    if (el.dataset.upload && el.files.length) { const fs = Array.from(el.files); el.value = ''; upload(fs, el.dataset.upload); }
   });
   document.addEventListener('click', async e => {
     const f = e.target.closest('.fs-btns button'); if (f) { setFs(f.dataset.fs, true); return; }
@@ -607,7 +660,7 @@
     if (a === 'hwpx') { // 공문서 형식 한글 파일 만들기
       await push();
       try {
-        if (!HEADER) HEADER = await (await fetch('hwpx/header.xml?v=29')).text();
+        if (!HEADER) HEADER = await (await fetch('hwpx/header.xml?v=30')).text();
         const r = reportModel();
         const bytes = HWPX.build(r.model, HEADER, { title: r.title, creator: myName() || T.org });
         const aEl = document.createElement('a');

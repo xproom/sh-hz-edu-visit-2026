@@ -1,6 +1,6 @@
 /* 오프라인 캐시 – 안내 화면을 인터넷이 약해도 열 수 있게 함 (기록은 Supabase에 저장) */
-const CACHE = 'tripmoa-sh2026-v29';
-const ASSETS = ['./', 'index.html', 'css/style.css?v=29', 'js/config.js?v=29', 'js/data.js?v=29', 'js/hwpx.js?v=29', 'hwpx/header.xml?v=29', 'js/app.js?v=29', 'manifest.webmanifest', 'icon.svg', 'img/logo-emblem.jpg', 'img/logo-wide.jpg'];
+const CACHE = 'tripmoa-sh2026-v30';
+const ASSETS = ['./', 'index.html', 'css/style.css?v=30', 'js/config.js?v=30', 'js/data.js?v=30', 'js/hwpx.js?v=30', 'hwpx/header.xml?v=30', 'js/app.js?v=30', 'manifest.webmanifest', 'icon.svg', 'img/logo-emblem.jpg', 'img/logo-wide.jpg'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(ASSETS)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', e => {
   e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim()));
