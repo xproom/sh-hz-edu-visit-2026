@@ -445,25 +445,36 @@
   /* --- 🗣️ 중국어 회화 (인터넷 없이도 동작) --- */
   let cnQuery = '';
   const cnHit = (it, q) => !q || it.some(x => x.toLowerCase().includes(q));
+  const cnNorm = t => String(t).normalize('NFD').replace(/[\u0300-\u036f]/g, '').normalize('NFC').toLowerCase(); // 병음 성조 무시
   pages.cn = () => {
-    const q = cnQuery.trim().toLowerCase();
-    const sets = T.phrases.map((set, si) => {
-      const rows = set.items.map((it, ii) => cnHit(it, q) ? `<li class="ph-row">
+    const sets = T.phrases.map((set, si) => `<section class="card ph-set" id="cn-${set.id}"><h3>${set.ico} ${esc(set.t)}</h3><ul class="ph-list">${set.items.map((it, ii) => `<li class="ph-row" data-h="${esc(cnNorm(it.join(' ')))}">
           <button class="ph-main" data-act="cn-big" data-s="${si}" data-i="${ii}" aria-label="${esc(it[0])} 크게 보기">
             <span class="ph-ko">${esc(it[0])}</span><span class="ph-zh cn">${esc(it[1])}</span>
             <span class="ph-py">${esc(it[2])} · <b>${esc(it[3])}</b></span></button>
-          <button class="ph-say" data-act="say" data-s="${si}" data-i="${ii}" aria-label="중국어로 듣기">🔊</button></li>` : '').join('');
-      return rows ? `<section class="card ph-set" id="cn-${set.id}"><h3>${set.ico} ${esc(set.t)}</h3><ul class="ph-list">${rows}</ul></section>` : '';
-    }).join('');
+          <button class="ph-say" data-act="say" data-s="${si}" data-i="${ii}" aria-label="중국어로 듣기">🔊</button></li>`).join('')}</ul></section>`).join('');
+    // 입력칸은 다시 그리지 않고 목록만 숨김/표시 → 한글 조합(ㅎ+ㅗ+ㅏ=화)이 끊기지 않음
+    setTimeout(cnFilter, 0);
     return `<h2 class="ph2">🗣️ 중국어 회화</h2>
     <p class="muted">문장을 누르면 크게 띄워 보여 줄 수 있고, 🔊를 누르면 중국어로 읽어 줍니다.</p>
-    <input class="inp" id="cnq" type="search" placeholder="찾기 (예: 화장실, 계산, 사진)" value="${esc(cnQuery)}" autocomplete="off">
+    <input class="inp" id="cnq" type="search" placeholder="찾기 (예: 화장실, 계산, 사진)" value="${esc(cnQuery)}" autocomplete="off" enterkeyhint="search">
     <div class="org-jump ph-jump">${T.phrases.map(x => `<button class="btn small line" data-act="cn-jump" data-id="${x.id}">${x.ico} ${esc(x.t)}</button>`).join('')}</div>
-    ${sets || '<div class="card muted">찾는 문장이 없습니다. 다른 말로 찾아 보세요.</div>'}
-    ${q ? '' : `<section class="card"><h3>🔢 숫자 · 돈</h3><div class="ph-num">${T.numbers.map(n => `<div><b>${esc(n[0])}</b><span class="cn">${esc(n[1])}</span><small>${esc(n[3])}</small></div>`).join('')}</div></section>
+    ${sets}
+    <div class="card muted" id="cnEmpty" hidden>찾는 문장이 없습니다. 다른 말로 찾아 보세요.</div>
+    <div id="cnExtra"><section class="card"><h3>🔢 숫자 · 돈</h3><div class="ph-num">${T.numbers.map(n => `<div><b>${esc(n[0])}</b><span class="cn">${esc(n[1])}</span><small>${esc(n[3])}</small></div>`).join('')}</div></section>
     <section class="card"><h3>💡 알아두면 좋은 팁</h3>${T.cnTips.map(t => `<p><b>${esc(t[0])}</b><br>${esc(t[1])}</p>`).join('')}
-    <p class="muted" style="font-size:.85rem">※ 한글 발음은 가까운 소리로 적은 것입니다. 성조가 중요하니 🔊로 들어 보세요.</p></section>`}`;
+    <p class="muted" style="font-size:.85rem">※ 한글 발음은 가까운 소리로 적은 것입니다. 성조가 중요하니 🔊로 들어 보세요.</p></section></div>`;
   };
+  function cnFilter() {
+    const q = cnNorm(cnQuery.trim());
+    let any = 0;
+    $$('.ph-set', app).forEach(sec => {
+      let n = 0;
+      $$('.ph-row', sec).forEach(r => { const hit = !q || r.dataset.h.includes(q); r.hidden = !hit; if (hit) n++; });
+      sec.hidden = !n; any += n;
+    });
+    const e = $('#cnEmpty'), x = $('#cnExtra'), j = $('.ph-jump', app);
+    if (e) e.hidden = !!any; if (x) x.hidden = !!q; if (j) j.hidden = !!q;
+  }
   // 휴대폰에 깔린 중국어 음성으로 읽기 (인터넷 불필요, 음성이 없으면 안내)
   function speakCn(text) {
     const sy = window.speechSynthesis;
@@ -523,7 +534,7 @@
       clearTimeout(p._t); p._t = setTimeout(() => sb(`/rest/v1/photos?id=eq.${p.id}`, { method: 'PATCH', body: JSON.stringify({ caption: p.caption }) }).then(syncStatus).catch(() => toast('설명 저장 실패 – 인터넷을 확인해 주세요')), 700);
       return;
     }
-    if (el.id === 'cnq') { cnQuery = el.value; const pos = el.selectionStart; render(false); const n = $('#cnq'); if (n) { n.focus(); try { n.setSelectionRange(pos, pos); } catch (e2) { /* ignore */ } } return; }
+    if (el.id === 'cnq') { cnQuery = el.value; cnFilter(); return; }
     if (el.id === 'cny') { const n = parseFloat(el.value.replace(/,/g, '')); $('#krwOut').textContent = isNaN(n) ? '' : '= ' + Math.round(n * T.rate).toLocaleString('ko-KR') + '원'; }
   });
   app.addEventListener('change', e => {
@@ -596,7 +607,7 @@
     if (a === 'hwpx') { // 공문서 형식 한글 파일 만들기
       await push();
       try {
-        if (!HEADER) HEADER = await (await fetch('hwpx/header.xml?v=28')).text();
+        if (!HEADER) HEADER = await (await fetch('hwpx/header.xml?v=29')).text();
         const r = reportModel();
         const bytes = HWPX.build(r.model, HEADER, { title: r.title, creator: myName() || T.org });
         const aEl = document.createElement('a');
