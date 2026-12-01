@@ -100,9 +100,11 @@ window.TRIP = {
     {
       n: 4, date: '2026-12-02', label: '12.2.(수)', city: '항저우', hotel: 1,
       items: [
-        { t: '08:00~10:00', what: '조식 후 이동' },
-        { t: '10:00~11:30', what: '저장성 교육위원회 방문 및 면담', org: 'zjedu', note: '방문 ⑦' },
-        { t: '11:30~13:30', what: '오찬' },
+        { t: '08:00~08:30', what: '이동' },
+        { t: '08:30~10:00', what: '저장성 교육청 방문 교류', org: 'zjedu', note: '방문 ⑦' },
+        { t: '10:00~11:30', what: '항저우시 박물관', culture: true, note: '문화체험' },
+        { t: '11:30~12:00', what: '이동' },
+        { t: '12:00~13:30', what: '오찬' },
         { t: '13:30~14:00', what: '이동' },
         { t: '14:00~15:00', what: '위슈과기 (Unitree Robotics) 방문', org: 'unitree', note: '방문 ⑧' },
         { t: '15:30~17:00', what: '승리초등학교 방문', org: 'shengli', note: '방문 ⑨' },
@@ -212,10 +214,10 @@ window.TRIP = {
       ]
     },
     {
-      id: 'zjedu', no: 7, city: '항저우', day: 4, time: '12.2.(수) 10:00~11:30',
-      name: '저장성 교육위원회', en: 'Department of Education of Zhejiang Province', cn: '浙江省教育厅', img: 'img/zjedu.jpg',
+      id: 'zjedu', no: 7, city: '항저우', day: 4, time: '12.2.(수) 08:30~10:00',
+      name: '저장성 교육청', en: 'Department of Education of Zhejiang Province', cn: '浙江省教育厅', img: 'img/zjedu.jpg',
       desc: [
-        '저장성 항저우시의 성급 교육행정기관 (일정 변경: 항저우 교육국 → 저장성 교육위원회)',
+        '저장성 항저우시의 성급 교육행정기관 (일정 변경: 항저우 교육국 → 저장성 교육청)',
         '저장성은 항저우를 중심으로 디지털경제와 인공지능(AI), 첨단 제조업 등이 발달한 지역',
         'AI·디지털 기반 교육혁신, 교육격차 완화, 미래인재 양성 및 산학협력 등을 중점적으로 추진'
       ],
