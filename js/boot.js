@@ -34,7 +34,17 @@
   if (prev && prev.id && prev.id === want && prev.data) { row = { id: prev.id, title: prev.data.title, status: 'draft', data: prev.data, start_date: prev.data.start, end_date: prev.data.end }; preview = true; }
   if (!row) row = pickDefault(list);
 
-  const data = Object.assign({}, row.data || {}, { id: row.id });
+  // 안전장치: 여행 내용(관리자 입력·AI가 PDF에서 만든 초안 포함)에 HTML 조각이 섞여도 화면에서 실행되지 않게
+  // 꺾쇠·따옴표를 비슷한 모양의 글자로 바꾼다. 코드(id)는 영문·숫자·-·_만 남긴다.
+  const SAFE = { '<': '‹', '>': '›', '"': '”', "'": '’', '`': 'ˋ' };
+  const safeId = v => String(v == null ? '' : v).replace(/[^A-Za-z0-9_-]/g, '');
+  function clean(v, k, deep) { // deep: 맨 위 칸(주관 부서 org 등)이 아닌 목록 안의 칸
+    if (typeof v === 'string') return deep && (k === 'id' || k === 'org') ? safeId(v) : v.replace(/[<>"'`]/g, c => SAFE[c]);
+    if (Array.isArray(v)) return v.map(x => clean(x, '', true));
+    if (v && typeof v === 'object') { const o = {}; for (const key in v) o[key] = clean(v[key], key, deep); return o; }
+    return v;
+  }
+  const data = Object.assign({}, clean(row.data || {}), { id: safeId(row.id) });
   data._status = row.status || 'published';
   window.TRIP = data;
   window.EAT = { list, current: row, preview, phase, pickDefault, today };

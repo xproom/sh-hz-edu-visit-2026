@@ -55,8 +55,10 @@
   const photoUrl = p => `${BASE}/storage/v1/object/public/${BUCKET}/${p.path}`;
 
   /* ---------- 상태 ---------- */
-  let E = ls.get('tm2-cache-' + T.id, {});      // key -> {value, author, updated_at}
-  let PH = ls.get('tm2-photos-' + T.id, []);    // 사진 목록
+  const okKey = k => /^[A-Za-z0-9_:.-]{1,120}$/.test(k);
+  let E = Object.fromEntries(Object.entries(ls.get('tm2-cache-' + T.id, {}) || {}).filter(([k]) => okKey(k)));      // key -> {value, author, updated_at}
+  const okPhoto = p => !!p && /^[A-Za-z0-9_-]{1,64}$/.test(p.id) && /^[A-Za-z0-9_./-]{1,200}$/.test(p.path || '') && !/\.\./.test(p.path);
+  let PH = L(ls.get('tm2-photos-' + T.id, [])).filter(okPhoto);    // 사진 목록
   let OB = ls.get('tm2-outbox-' + T.id, {});    // 아직 서버에 못 보낸 기록
   let online = null;
   const v = k => (E[k] && E[k].value) || '';
@@ -84,12 +86,14 @@
     pulling = (async () => {
       let changed = false;
       try {
-        const [rows, photos] = await Promise.all([ // 기록과 사진 목록을 동시에 요청
+        let [rows, photos] = await Promise.all([ // 기록과 사진 목록을 동시에 요청
           sb(`/rest/v1/entries?trip=eq.${T.id}&select=key,value,author,updated_at`),
           sb(`/rest/v1/photos?trip=eq.${T.id}&select=*&order=created_at.asc`)
         ]);
         lastPullAt = Date.now();
-        const sig = sigOf(rows, photos);
+        // 안전장치: 기록 이름(key)·사진 번호·파일 경로는 정해진 글자만 허용 (화면 속성에 들어가므로)
+        rows = L(rows).filter(r => r && okKey(r.key));
+        photos = L(photos).filter(okPhoto);
         changed = sig !== lastSig; lastSig = sig;
         if (changed) {
           const fresh = {};
@@ -524,7 +528,10 @@
       EAT.list = list;
       if (EAT.preview) return;
       const row = list.find(t => t.id === T.id);
-      const changed = !row || row.updated_at !== (EAT.current.updated_at || '');
+      // 시각만 다르고 내용이 같으면(처음 방문해 기본 데이터로 연 경우 등) 다시 열지 않음 → 첫 화면이 두 번 뜨지 않게
+      const canon = v => Array.isArray(v) ? '[' + v.map(canon).join(',') + ']' : v && typeof v === 'object' ? '{' + Object.keys(v).sort().map(k => JSON.stringify(k) + ':' + canon(v[k])).join(',') + '}' : JSON.stringify(v === undefined ? null : v);
+      let changed = !row || row.updated_at !== (EAT.current.updated_at || '');
+      if (changed && row && canon(row.data || {}) === canon(EAT.current.data || {})) { changed = false; EAT.current.updated_at = row.updated_at; }
       if (changed) {
         if (isTyping()) { reloadPending = true; return; }
         toast('새 여행 정보를 적용합니다…', 1500); setTimeout(() => location.reload(), 700);
@@ -795,9 +802,10 @@
     if (a === 'hwpx') { // 공문서 형식 한글 파일 만들기
       await push();
       try {
-        if (!HEADER) HEADER = await (await fetch('hwpx/header.xml?v=36')).text();
+        if (!window.HWPX) await new Promise((res, rej) => { const s = document.createElement('script'); s.src = 'js/hwpx.js?v=' + (window.EAT_V || '1'); s.onload = res; s.onerror = rej; document.head.appendChild(s); }); // 필요할 때만 불러옴
+        if (!HEADER) HEADER = await (await fetch('hwpx/header.xml?v=37')).text();
         const r = reportModel();
-        const bytes = HWPX.build(r.model, HEADER, { title: r.title, creator: myName() || T.org });
+        const bytes = window.HWPX.build(r.model, HEADER, { title: r.title, creator: myName() || T.org });
         const aEl = document.createElement('a');
         aEl.href = URL.createObjectURL(new Blob([bytes], { type: 'application/hwp+zip' }));
         aEl.download = r.title.replace(/[\\/:*?"<>|]/g, '') + '.hwpx'; document.body.appendChild(aEl); aEl.click(); aEl.remove();
