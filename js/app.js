@@ -462,9 +462,10 @@
       <a href="#check"><span class="ico">✅</span><b>준비물 체크</b><small>${L(T.prep).length}개 항목</small></a>
       <a href="#cn"><span class="ico">🗣️</span><b>${esc(T.langName || '현지어')} 회화</b><small>${PHRASE_N() ? `${PHRASE_N()}개 문장 · 듣기·크게 보기` : '등록된 표현 없음'}</small></a>
       <a href="#" data-act="name"><span class="ico">✍️</span><b>기록자 이름</b><small>${esc(myName() || '설정하기')}</small></a>
+      <a href="#admin" class="admin-tile"><span class="ico">🔐</span><b>관리자</b><small>여행 등록·수정·공지</small></a>
     </div>
     <div class="card eat-about"><b>EAT</b> · <b>E</b>ducation · <b>A</b>rtificial Intelligence · <b>T</b>ravel<br><span class="muted">교육 출장 안내·기록·보고를 한곳에서. 여행마다 일정·기관·회화·보고서가 자동으로 바뀝니다.</span></div>
-    <a class="admin-link" href="#admin">🔐 관리자</a>`;
+`;
 
   pages.trips = () => {
     const list = EAT.list.slice().sort((a, b) => String(b.start_date || '').localeCompare(String(a.start_date || '')));
@@ -794,7 +795,7 @@
     if (a === 'hwpx') { // 공문서 형식 한글 파일 만들기
       await push();
       try {
-        if (!HEADER) HEADER = await (await fetch('hwpx/header.xml?v=32')).text();
+        if (!HEADER) HEADER = await (await fetch('hwpx/header.xml?v=34')).text();
         const r = reportModel();
         const bytes = HWPX.build(r.model, HEADER, { title: r.title, creator: myName() || T.org });
         const aEl = document.createElement('a');
