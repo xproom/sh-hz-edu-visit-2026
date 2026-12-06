@@ -22,10 +22,14 @@
   <path d="M48 44.5 V53" stroke="#ffd27a" stroke-width="2" stroke-linecap="round"/>
   <circle cx="48" cy="54.5" r="1.8" fill="#ffd27a"/>
 
-  <!-- A · Artificial Intelligence : 하늘색 A + 꼭짓점의 AI 반짝임(✦) -->
-  <text x="64" y="84" text-anchor="middle" font-family="'Arial Black','Segoe UI Black','Helvetica Neue',Arial,sans-serif" font-weight="900" font-size="44" fill="url(#ai)">A</text>
-  <path d="M64 24 Q66 36 77 38 Q66 40 64 52 Q62 40 51 38 Q62 36 64 24 Z" fill="url(#gold)"/>
-  <circle cx="78" cy="27" r="2.4" fill="#ffe19a"/>
+  <!-- A · Artificial Intelligence : 네모 픽셀로 쌓은 디지털 A (꼭대기 한 칸만 금색) -->
+  <g fill="url(#ai)">
+    <rect x="63.2" y="50" width="5.3" height="5.8" rx="1.1" fill="url(#gold)"/>
+    <rect x="57.1" y="56.6" width="5.3" height="5.8" rx="1.1"/><rect x="69.3" y="56.6" width="5.3" height="5.8" rx="1.1"/>
+    <rect x="51" y="63.2" width="5.3" height="5.8" rx="1.1"/><rect x="57.1" y="63.2" width="5.3" height="5.8" rx="1.1"/><rect x="63.2" y="63.2" width="5.3" height="5.8" rx="1.1"/><rect x="69.3" y="63.2" width="5.3" height="5.8" rx="1.1"/><rect x="75.4" y="63.2" width="5.3" height="5.8" rx="1.1"/>
+    <rect x="51" y="69.8" width="5.3" height="5.8" rx="1.1"/><rect x="75.4" y="69.8" width="5.3" height="5.8" rx="1.1"/>
+    <rect x="51" y="76.4" width="5.3" height="5.8" rx="1.1"/><rect x="75.4" y="76.4" width="5.3" height="5.8" rx="1.1"/>
+  </g>
 
   <!-- T · Travel : 위에서 본 비행기 모양의 T (가로획=날개, 세로획=동체) + 날아온 궤적 -->
   <path d="M18 104 Q64 116 94 90" fill="none" stroke="#ff9d5c" stroke-width="4" stroke-linecap="round" stroke-dasharray="1.5 7.5"/>
