@@ -231,6 +231,51 @@
         <label class="f">비밀번호<input class="inp" id="adm-pw" type="password" autocomplete="current-password"></label>
         <button class="btn" style="width:100%;margin-top:14px" data-adm="login">로그인</button></div>`;
   }
+  /* ---------------- 계획서 PDF → AI 초안 ---------------- */
+  const AIKEY = 'eat-ai-key';
+  let PDF_OPEN = false, PDF_BUSY = false;
+  const aiKeyGet = () => { try { return localStorage.getItem(AIKEY) || sessionStorage.getItem(AIKEY) || ''; } catch (e) { return ''; } };
+  function aiKeySet(k, remember) {
+    try { localStorage.removeItem(AIKEY); sessionStorage.removeItem(AIKEY); if (k) (remember ? localStorage : sessionStorage).setItem(AIKEY, k); } catch (e) { /* ignore */ }
+  }
+  function pdfBoxHtml() {
+    if (!PDF_OPEN) return '';
+    const has = !!aiKeyGet(); let kept = false; try { kept = !!localStorage.getItem(AIKEY); } catch (e) { /* ignore */ }
+    return `<div class="adm-pdf" id="adm-pdf">
+      <b>📄 계획서 PDF로 새 여행 만들기</b>
+      <p class="muted">출장 계획서(일정·방문 기관·숙소·항공이 담긴 PDF)를 올리면 Claude AI가 읽고 새 여행 <b>초안</b>을 채웁니다. 결과는 바로 저장되지 않으니 편집 화면에서 확인·수정한 뒤 저장하세요. 글자가 그림으로 된 PDF도 읽습니다.</p>
+      ${has ? `<p class="adm-ok">🔑 AI 열쇠가 ${kept ? '이 기기에 저장되어' : '이 창에 입력되어'} 있습니다. <button class="link-btn" data-adm="pdf-forget">지우기</button></p>`
+        : `<label class="f">AI 열쇠 (Anthropic API 키)<input class="inp" id="adm-aikey" type="password" autocomplete="off" spellcheck="false" placeholder="sk-ant-…"></label>
+        <label class="adm-bool"><input type="checkbox" id="adm-aikeep"> 이 기기에 기억하기 (공용 컴퓨터에서는 끄세요)</label>
+        <p class="muted" style="font-size:.8rem">열쇠는 이 기기에만 보관되고 사이트·저장소에는 올라가지 않습니다. 열쇠는 console.anthropic.com 의 API Keys에서 만들 수 있으며, PDF 한 건에 보통 수백 원 정도의 사용료가 듭니다.</p>`}
+      <label class="btn ${PDF_BUSY ? 'line' : ''}" ${PDF_BUSY ? 'aria-disabled="true"' : ''}>${PDF_BUSY ? '⏳ AI가 읽는 중…' : '📂 PDF 파일 고르기'}<input type="file" accept="application/pdf,.pdf" hidden id="adm-pdf-file" ${PDF_BUSY ? 'disabled' : ''}></label>
+      <p class="adm-prog" id="adm-pdf-prog" aria-live="polite"></p></div>`;
+  }
+  async function runPdf(file) {
+    const kIn = $('#adm-aikey');
+    if (kIn) { const k = kIn.value.trim(); if (!/^sk-ant-/.test(k)) { toast('AI 열쇠(sk-ant-로 시작)를 먼저 입력해 주세요'); return; } aiKeySet(k, ($('#adm-aikeep') || {}).checked); }
+    const key = aiKeyGet(); if (!key) { toast('AI 열쇠를 입력해 주세요'); return; }
+    PDF_BUSY = true; $('#adm').innerHTML = dashHtml();
+    const P = $('#adm-pdf-prog'); const t0 = Date.now();
+    const say = (n, st) => { const s = Math.round((Date.now() - t0) / 1000); if (P) P.textContent = st === 'read' ? '📖 PDF를 준비하는 중…' : st === 'done' ? '✅ 다 읽었습니다. 편집 화면을 엽니다…' : n ? `✍️ 여행 내용을 쓰는 중… (${n.toLocaleString()}자 · ${s}초)` : `🤖 AI가 계획서를 읽는 중… (${s}초, 보통 1~3분)`; };
+    const tick = setInterval(() => { if (P && /읽는 중/.test(P.textContent)) say(0, 'ai'); }, 1000);
+    try {
+      if (!window.EATAI) await new Promise((res, rej) => { const s = document.createElement('script'); s.src = 'js/ai-import.js?v=' + (window.EAT_V || '1'); s.onload = res; s.onerror = () => rej(new Error('AI 도구를 불러오지 못했습니다. 인터넷을 확인해 주세요.')); document.head.appendChild(s); });
+      const r = await window.EATAI.pdfToTrip(file, key, say);
+      let id = r.id || ''; if (!/^[a-z0-9-]{2,40}$/.test(id)) id = '';
+      if (id && L(TRIPS).some(t => t.id === id)) { let i = 2; while (L(TRIPS).some(t => t.id === `${id}-${i}`)) i++; id = `${id}-${i}`; }
+      ED = Object.assign(BLANK(), r.data); delete ED._status; ED.notices = [];
+      EDID = id; IS_NEW = true; DIRTY = true; PDF_BUSY = false; PDF_OPEN = false;
+      location.hash = 'admin/new';
+      setTimeout(() => toast('AI가 만든 초안입니다. 내용을 꼭 확인한 뒤 저장하세요.', 4000), 400);
+    } catch (e) {
+      PDF_BUSY = false;
+      const msg = window.EATAI ? window.EATAI.errText(e) : e.message;
+      if (e && e.status === 401) aiKeySet('', false);
+      $('#adm').innerHTML = dashHtml(); const P2 = $('#adm-pdf-prog'); if (P2) { P2.textContent = '⚠️ ' + msg; P2.classList.add('adm-err'); }
+    } finally { clearInterval(tick); }
+  }
+
   function dashHtml() {
     const list = L(TRIPS).slice().sort((a, b) => String(b.start_date || '').localeCompare(String(a.start_date || '')));
     const stLab = { draft: ['soon', '비공개(초안)'], published: ['now', '공개'], archived: ['arch', '보관'] };
@@ -240,8 +285,10 @@
         <div class="btn-row"><button class="btn" data-adm="new">＋ 빈 양식으로</button>
           <select class="inp" id="adm-copy-src" style="flex:1;min-width:160px"><option value="">복제할 여행 선택…</option>${list.map(t => `<option value="${esc(t.id)}">${esc(t.title)}</option>`).join('')}</select>
           <button class="btn line" data-adm="copy">⧉ 복제해서 만들기</button>
-          <label class="btn line">⬆ JSON 가져오기<input type="file" accept=".json,application/json" hidden id="adm-import"></label></div>
-        <p class="muted" style="font-size:.8rem;margin-top:8px">비슷한 출장이면 [복제해서 만들기]가 가장 빠릅니다. 기록(답변·사진)은 복제되지 않습니다.</p></div>
+          <label class="btn line">⬆ JSON 가져오기<input type="file" accept=".json,application/json" hidden id="adm-import"></label>
+          <button class="btn orange" data-adm="pdf-open">📄 계획서 PDF로 만들기 (AI)</button></div>
+        <p class="muted" style="font-size:.8rem;margin-top:8px">비슷한 출장이면 [복제해서 만들기]가 가장 빠릅니다. 기록(답변·사진)은 복제되지 않습니다.</p>
+        ${pdfBoxHtml()}</div>
       <h3 class="sec">여행 ${list.length}개</h3>
       ${list.map(t => { const [c, l] = stLab[t.status] || ['', t.status]; return `<div class="card adm-trip">
         <div class="trip-top"><span class="chip ${c}">${l}</span>${t.featured ? '<span class="chip feat">대표</span>' : ''}<code>${esc(t.id)}</code></div>
@@ -302,6 +349,7 @@
     const el = e.target; if (!el.closest || !el.closest('#adm')) return;
     if (el.dataset.p && el.dataset.t === 'bool') { setP(ED, el.dataset.p, el.checked); DIRTY = true; return; }
     if (el.dataset.p && el.dataset.t === 'select') { setP(ED, el.dataset.p, el.value); DIRTY = true; return; }
+    if (el.id === 'adm-pdf-file' && el.files[0]) { const f = el.files[0]; el.value = ''; if (!PDF_BUSY) runPdf(f); return; }
     if (el.id === 'adm-import' && el.files[0]) {
       try {
         const j = JSON.parse(await el.files[0].text());
@@ -343,6 +391,8 @@
       if (a === 'logout') { logout(); A.render(); return; }
       if (a === 'retry') { A.render(); return; }
       if (a === 'leave') { if (DIRTY && !confirm('저장하지 않은 내용이 있습니다. 나갈까요?')) { e.preventDefault(); return; } ED = null; return; }
+      if (a === 'pdf-open') { PDF_OPEN = !PDF_OPEN; $('#adm').innerHTML = dashHtml(); const b = $('#adm-pdf'); if (b) b.scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
+      if (a === 'pdf-forget') { aiKeySet('', false); $('#adm').innerHTML = dashHtml(); toast('AI 열쇠를 지웠습니다'); return; }
       if (a === 'new') { ED = BLANK(); EDID = ''; IS_NEW = true; DIRTY = false; location.hash = 'admin/new'; return; }
       if (a === 'copy') {
         const src = $('#adm-copy-src').value; if (!src) { toast('복제할 여행을 고르세요'); return; }

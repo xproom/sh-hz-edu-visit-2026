@@ -1,6 +1,6 @@
 /* 오프라인 캐시 – 안내 화면을 인터넷이 약해도 열 수 있게 함 (기록은 Supabase에 저장) */
-const CACHE = 'eat-v34';
-const ASSETS = ['./', 'index.html', 'css/style.css?v=34', 'js/config.js?v=34', 'js/data.js?v=34', 'js/boot.js?v=34', 'js/hwpx.js?v=34', 'hwpx/header.xml?v=34', 'js/app.js?v=34', 'manifest.webmanifest', 'icon.svg', 'img/logo-emblem.jpg', 'img/eat-logo.svg', 'img/logo-wide.jpg'];
+const CACHE = 'eat-v35';
+const ASSETS = ['./', 'index.html', 'css/style.css?v=35', 'js/config.js?v=35', 'js/data.js?v=35', 'js/boot.js?v=35', 'js/hwpx.js?v=35', 'hwpx/header.xml?v=35', 'js/app.js?v=35', 'manifest.webmanifest', 'icon.svg', 'img/logo-emblem.jpg', 'img/eat-logo.svg', 'img/logo-wide.jpg'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(ASSETS)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', e => {
   e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim()));
