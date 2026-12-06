@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-label="EAT · Education · Artificial Intelligence · Travel">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#2f3a66"/>
+      <stop offset="1" stop-color="#4b3f9e"/>
+    </linearGradient>
+    <linearGradient id="gold" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffe19a"/>
+      <stop offset="1" stop-color="#ffb648"/>
+    </linearGradient>
+    <linearGradient id="ai" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#9ff3ff"/>
+      <stop offset="1" stop-color="#44c8f0"/>
+    </linearGradient>
+  </defs>
+  <rect width="128" height="128" rx="30" fill="url(#bg)"/>
+
+  <!-- E · Education : E 위에 얹은 학사모 -->
+  <text x="33" y="84" text-anchor="middle" font-family="'Arial Black','Segoe UI Black','Helvetica Neue',Arial,sans-serif" font-weight="900" font-size="44" fill="#ffffff">E</text>
+  <path d="M16 44 L33 36 L50 44 L33 52 Z" fill="url(#gold)"/>
+  <path d="M24 47.5 V53 Q33 58 42 53 V47.5 L33 52 Z" fill="url(#gold)"/>
+  <path d="M48 44.5 V53" stroke="#ffd27a" stroke-width="2" stroke-linecap="round"/>
+  <circle cx="48" cy="54.5" r="1.8" fill="#ffd27a"/>
+
+  <!-- A · Artificial Intelligence : 하늘색 A + 꼭짓점의 AI 반짝임(✦) -->
+  <text x="64" y="84" text-anchor="middle" font-family="'Arial Black','Segoe UI Black','Helvetica Neue',Arial,sans-serif" font-weight="900" font-size="44" fill="url(#ai)">A</text>
+  <path d="M64 24 Q66 36 77 38 Q66 40 64 52 Q62 40 51 38 Q62 36 64 24 Z" fill="url(#gold)"/>
+  <circle cx="78" cy="27" r="2.4" fill="#ffe19a"/>
+
+  <!-- T · Travel : 위에서 본 비행기 모양의 T (가로획=날개, 세로획=동체) + 날아온 궤적 -->
+  <path d="M18 104 Q64 116 94 90" fill="none" stroke="#ff9d5c" stroke-width="4" stroke-linecap="round" stroke-dasharray="1.5 7.5"/>
+  <g fill="#ffffff">
+    <path d="M96 41 L100.5 50 V80 H91.5 V50 Z"/>
+    <path d="M79 51 H113 L113 58 L100.5 61 H91.5 L79 58 Z"/>
+    <path d="M91.5 76 L104 82.5 V85 H88 V82.5 Z"/>
+  </g>
+  <g fill="#ff9d5c"><circle cx="85" cy="60.5" r="2.2"/><circle cx="107" cy="60.5" r="2.2"/></g>
+</svg>

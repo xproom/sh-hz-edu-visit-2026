@@ -2,6 +2,9 @@
 (function () {
   'use strict';
   const T = window.TRIP;
+  const EAT = window.EAT || { list: [], current: {}, phase: () => 'now' };
+  // 보관(archived)·초안(미리보기) 여행은 읽기 전용
+  const RO = T._status === 'archived' || T._status === 'draft';
   const CFG = window.SB_CONFIG || {};
   const READY = !!(CFG.url && CFG.key);
   const BASE = (CFG.url || '').replace(/\/+$/, '');
@@ -14,9 +17,19 @@
   const pad = n => String(n).padStart(2, '0');
   const hhmm = (d = new Date()) => pad(d.getHours()) + ':' + pad(d.getMinutes());
   const app = $('#app');
+  const WD = '일월화수목금토';
+  const dOf = s => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(s || ''); return m ? new Date(+m[1], m[2] - 1, +m[3]) : null; };
+  const mdS = (s, sp = '') => { const d = dOf(s); return d ? `${d.getMonth() + 1}.${sp}${d.getDate()}.(${WD[d.getDay()]})` : ''; };
+  const ymdS = (s, sp = '') => { const d = dOf(s); return d ? `${d.getFullYear()}.${sp}${mdS(s, sp)}` : ''; };
+  const rangeShort = () => T.start ? `${ymdS(T.start)} ~ ${mdS(T.end)}` : '';          // 2026.11.29.(일) ~ 12.3.(목)
+  const rangeDoc = () => T.start ? `${ymdS(T.start, ' ')} ~ ${mdS(T.end, ' ')}` : '';  // 2026. 11. 29.(일) ~ 12. 3.(목)
+  const L = (a) => Array.isArray(a) ? a : [];
+  const CUR = T.currency || (T.rate ? { name: '위안', rate: T.rate } : null);
+  const flightLine = f => f ? `${esc(f.from)} ${esc(f.dep)} 출발 → ${esc(f.to)} ${esc(f.arr)} 도착${f.airline ? ` (${esc(f.airline)}${f.no ? ' ' + esc(f.no) : ''})` : ''}` : '';
 
   let HEADER = null; // 한글 파일 서식 (처음 만들 때 한 번 받아 둠)
   const ETC = { id: 'etc', no: '+', name: '문화체험 · 기타', cn: '', en: '', time: '일정 중 자유 기록', city: '', day: null, desc: [], q: [] };
+  T.orgs = L(T.orgs); T.days = L(T.days); T.hotels = L(T.hotels); T.flights = L(T.flights); T.members = L(T.members);
   const ORGS = T.orgs.concat([ETC]);
   const orgById = id => ORGS.find(o => o.id === id);
 
@@ -95,6 +108,7 @@
   }
 
   function put(key, value) {
+    if (RO) { toast(T._status === 'draft' ? '미리보기에서는 기록이 저장되지 않습니다' : '보관된 여행은 기록을 고칠 수 없습니다'); return; }
     const row = { trip: T.id, key, value, author: myName(), updated_at: new Date().toISOString() };
     E[key] = row; OB[key] = row; saveLocal();
     setSync('저장 중…', '');
@@ -125,7 +139,7 @@
   window.addEventListener('online', () => push());
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') push(true);
-    else refresh();
+    else { refresh(); syncTrips(); }
   });
   const isTyping = () => { const a = document.activeElement; return a && /^(TEXTAREA|INPUT)$/.test(a.tagName); };
 
@@ -151,7 +165,7 @@
   const writerText = k => E[k] && (E[k].value || '').trim() ? `✍️ ${E[k].author || '이름 없음'} · ${fmtTs(E[k].updated_at)}` : '';
   // 보고서·공유용: 내용 뒤에 (성명)
   function area(key, label, ph, rows = 4) {
-    return `<label class="f">${label}<textarea class="inp" rows="${rows}" data-key="${key}" placeholder="${esc(ph || '')}">${esc(v(key))}</textarea></label><div class="writer" data-w="${key}">${esc(writerText(key))}</div>`;
+    return `<label class="f">${label}<textarea class="inp" rows="${rows}" data-key="${key}"${RO ? ' readonly' : ''} placeholder="${esc(ph || '')}">${esc(v(key))}</textarea></label><div class="writer" data-w="${key}">${esc(writerText(key))}</div>`;
   }
   // 접이식 카드: 아이콘 배지 + 제목 + 한 줄 미리보기 + 회전 화살표 (sub는 이미 안전한 문자열)
   const fold = (ico, tone, title, sub, body) => `<details class="card fold"><summary>
@@ -162,7 +176,7 @@
 
   function questions(org) {
     // 준비 질문: 고친 문장(qt:키)이 있으면 그것을, 없으면 원래 질문을 사용
-    const seed = org.q.map((q, i) => {
+    const seed = L(org.q).map((q, i) => {
       const id = `seed-${org.id}-${i}`, key = `qt:${id}`, edited = v(key).trim();
       return { id, q: edited || q, orig: q, edited: !!edited, custom: false, key };
     });
@@ -182,14 +196,17 @@
 
   /* --- 일정 (홈) --- */
   pages.home = p => {
-    const sel = Math.min(5, Math.max(1, +p || defaultDay()));
+    if (!T.days.length) return `<div class="card"><h3>📭 아직 일정이 등록되지 않았습니다</h3><p>관리자 메뉴에서 일정을 입력하면 여기에 표시됩니다.</p></div>`;
+    const sel = Math.min(T.days.length, Math.max(1, +p || defaultDay()));
     const d = T.days[sel - 1];
     const dd = ddays(), di = dayIdxToday();
-    const chip = di >= 0 ? `오늘은 ${di + 1}일차` : dd > 0 ? `출국까지 D-${dd}` : '출장 완료 · 보고서를 작성하세요';
+    const chip = di >= 0 ? `오늘은 ${di + 1}일차` : dd > 0 ? `출발까지 D-${dd}` : '출장 완료 · 보고서를 작성하세요';
+    const f0 = T.flights[0], fBack = T.flights.filter(f => /귀국|복귀/.test(f.type || '')).pop() || (T.flights.length > 1 ? T.flights[T.flights.length - 1] : null);
     const cur = currentItem(d);
     const h = d.hotel != null ? T.hotels[d.hotel] : null;
-    return `<div class="hero-s"><b>${esc(T.title)}</b><span>2026.11.29.(일) ~ 12.3.(목)</span><span class="dday">${chip}</span></div>
-    ${dd > 0 && sel === 1 ? `<div class="card accent"><b>🧳 11.29.(일) 오전 ${T.meet.time} 김해공항 집결</b><br>부산 12:35 출발 → 상하이 13:25 도착 (중국동방항공 MU5044)</div>` : ''}
+    return `${banners()}<div class="hero-s"><b>${esc(T.title)}</b><span>${rangeShort()}${T.region ? ' · ' + esc(T.region) : ''}</span><span class="dday">${chip}</span></div>
+    ${noticeCard()}
+    ${dd > 0 && sel === 1 && (T.meet && T.meet.time || f0) ? `<div class="card accent">${T.meet && T.meet.time ? `<b>🧳 ${esc(T.days[0].label || mdS(T.start))} ${esc(T.meet.time)} 집결</b><br>${esc(T.meet.place || '')}<br>` : ''}${flightLine(f0)}</div>` : ''}
     ${dayTabs(sel, 'home')}
     <div class="card"><h3>${d.n}일차 · ${d.label} <span class="tag">${esc(d.city)}</span></h3>
       <ul class="timeline">${d.items.map((it, i) => {
@@ -198,25 +215,29 @@
       }).join('')}</ul></div>
     ${h ? `<div class="card"><h3>🏨 오늘 숙소</h3><p class="big" style="margin:0">${esc(h.ko)}</p><p class="muted">${esc(h.name)}</p>
       <div class="btn-row"><a class="btn" href="tel:${tel(h.tel)}">📞 전화</a><button class="btn orange" data-act="taxi" data-kind="hotel" data-i="${d.hotel}">🚕 기사에게 보여주기</button></div></div>`
-      : `<div class="card"><h3>🛫 귀국</h3><p>상하이 푸동 18:30 출발 → 부산 20:30 도착 (춘추항공 9C6899)</p></div>`}
+      : (sel === T.days.length && fBack ? `<div class="card"><h3>🛫 귀국</h3><p>${flightLine(fBack)}</p></div>` : '')}
     <div class="fold-group">
-    ${fold('✈️', 'c1', '항공 · 차량 · 숙소', '출국 11.29. 12:35 · 귀국 12.3. 18:30 · 호텔 2곳',
+    ${T.flights.length || T.hotels.length ? fold('✈️', 'c1', '항공 · 차량 · 숙소', esc(T.flights.map(f => `${f.type || ''} ${f.date || ''} ${f.dep || ''}`.trim()).join(' · ') + (T.hotels.length ? ` · 호텔 ${T.hotels.length}곳` : '')),
       T.flights.map(f => `<p><b>${f.type} ${esc(f.date)}</b> ${esc(f.airline)}${f.no ? ` <b>${esc(f.no)}</b>` : ''}<br>${esc(f.from)} ${f.dep} → ${esc(f.to)} ${f.arr}</p>`).join('') +
-      `<p><b>차량</b> ${esc(T.vehicle.title)} (상하이↔항저우 약 3시간)</p>` +
-      T.hotels.map((x, i) => `<p><b>${esc(x.city)}</b> ${esc(x.nights)}<br>${esc(x.ko)}<br><span class="muted">${esc(x.addr)}</span><br><a href="tel:${tel(x.tel)}">📞 ${esc(x.tel)}</a> · <a href="#" data-act="taxi" data-kind="hotel" data-i="${i}">🚕 중국어 주소</a></p>`).join(''))}
-    ${fold('🚨', 'c2', '비상 연락처', '총영사관 · 경찰 110 · 구급 120',
-      T.emergency.map(e => `<p class="em"><span>${esc(e.k)}</span><a class="btn small line" href="tel:${tel(e.v)}">📞 ${esc(e.v)}</a></p>`).join(''))}
-    ${fold('💱', 'c3', '환율 · 날씨 · 시차', `1위안 ≈ ${T.rate}원 · 중국이 1시간 느림`,
-      `<p>1위안 = <b>${T.rate}원</b> (11.16. 기준) · 중국은 한국보다 <b>1시간 느림</b></p>
-      <label class="f">위안 → 원<input class="inp" id="cny" inputmode="decimal" placeholder="위안 입력"></label><p class="big" id="krwOut"></p>` +
-      T.weather.map(w => `<p>🌤️ ${w.city}: 평균 ${w.low}°~${w.high}°, 강수 ${w.rain}</p>`).join(''))}
-    ${fold('📚', 'c4', '참고: 중국 교육 동향', `AI+교육 행동계획 등 ${T.edu.trends.length}가지 · PISA`,
-      T.edu.trends.map((t, i) => `<p><b>${i + 1}. ${esc(t.t)}</b><br>${esc(t.d)}</p>`).join('') +
-      `<p><b>학제</b> 초6·중3·고3 (상하이 초5·중4) · 의무교육 9년 · 대입 가오카오</p><p>${esc(T.edu.pisa)}</p>`)}
-    ${fold('👥', 'c5', '업무분장', `${T.members.map(m => m.role.split('·')[0]).join(' · ')}`,
-      T.members.map(m => `<p><b>${esc(m.role)}</b> ${esc(m.name)}<br><span class="muted">${m.duty.map(esc).join(' · ')}</span></p>`).join(''))}
+      (T.vehicle && T.vehicle.title ? `<p><b>차량</b> ${esc(T.vehicle.title)}${L(T.vehicle.lines).length ? ` (${L(T.vehicle.lines).map(esc).join(', ')})` : ''}</p>` : '') +
+      T.hotels.map((x, i) => `<p><b>${esc(x.city)}</b> ${esc(x.nights)}<br>${esc(x.ko)}<br><span class="muted">${esc(x.addr)}</span><br>${x.tel ? `<a href="tel:${tel(x.tel)}">📞 ${esc(x.tel)}</a>` : ''}${x.cn || x.cnAddr ? ` · <a href="#" data-act="taxi" data-kind="hotel" data-i="${i}">🚕 현지어 주소</a>` : ''}</p>`).join('')) : ''}
+    ${L(T.emergency).length ? fold('🚨', 'c2', '비상 연락처', esc(L(T.emergency).slice(0, 3).map(e => (e.k || '').replace(/\(.*?\)/g, '').trim()).join(' · ')),
+      L(T.emergency).map(e => `<p class="em"><span>${esc(e.k)}</span><a class="btn small line" href="tel:${tel(e.v)}">📞 ${esc(e.v)}</a></p>`).join('')) : ''}
+    ${CUR || L(T.weather).length || (T.tz && T.tz.diff) ? fold('💱', 'c3', '환율 · 날씨 · 시차', esc([CUR ? `1${CUR.name} ≈ ${CUR.rate}원` : '', T.tz && T.tz.diff ? T.tz.diff : ''].filter(Boolean).join(' · ') || '날씨 정보'),
+      (CUR ? `<p>1${esc(CUR.name)} = <b>${esc(CUR.rate)}원</b>${CUR.asOf ? ` (${esc(CUR.asOf)} 기준)` : ''}</p>
+      <label class="f">${esc(CUR.name)} → 원<input class="inp" id="cny" inputmode="decimal" placeholder="${esc(CUR.name)} 입력"></label><p class="big" id="krwOut"></p>` : '') +
+      (T.tz && T.tz.diff ? `<p>🕒 ${esc(T.tz.diff)}</p>` : '') +
+      L(T.weather).map(w => `<p>🌤️ ${esc(w.city)}: 평균 ${esc(w.low)}°~${esc(w.high)}°${w.rain ? `, 강수 ${esc(w.rain)}` : ''}</p>`).join('')) : ''}
+    ${L(T.country).length ? fold('🌏', 'c1', '국가 · 지역 정보', esc(L(T.country).map(c => c.k).slice(0, 4).join(' · ')),
+      L(T.country).map(c => `<p><b>${esc(c.k)}</b><br>${esc(c.v)}</p>`).join('')) : ''}
+    ${T.edu && (L(T.edu.trends).length || T.edu.pisa) ? fold('📚', 'c4', `참고: ${T.tz && T.tz.name ? esc(T.tz.name) + ' ' : ''}교육 동향`, esc(L(T.edu.trends).map(t => t.t).slice(0, 2).join(' · ') || '교육 정보'),
+      L(T.edu.trends).map((t, i) => `<p><b>${i + 1}. ${esc(t.t)}</b><br>${esc(t.d)}</p>`).join('') +
+      L(T.edu.system).map(x => `<p><b>${esc(x.k)}</b> ${esc(x.v)}${x.hl ? ` <b>${esc(x.hl)}</b>` : ''}</p>`).join('') +
+      (T.edu.pisa ? `<p>${esc(T.edu.pisa)}</p>` : '')) : ''}
+    ${T.members.length ? fold('👥', 'c5', '업무분장', esc(T.members.map(m => (m.role || '').split('·')[0]).join(' · ')),
+      T.members.map(m => `<p><b>${esc(m.role)}</b> ${esc(m.name)}<br><span class="muted">${L(m.duty).map(esc).join(' · ')}</span></p>`).join('')) : ''}
     </div>
-    <footer class="org-foot"><img src="img/logo-wide.jpg" alt="부산광역시교육청" loading="lazy" decoding="async" width="600" height="162"><span>초등교육과 · 2026 상하이교육위원회 정기 방문</span></footer>`;
+    <footer class="org-foot"><img src="img/logo-wide.jpg" alt="부산광역시교육청" loading="lazy" decoding="async" width="600" height="162"><span>${esc(T.org || '')} · ${esc(T.title)}</span><span class="eat-sign">EAT · Education · Artificial Intelligence · Travel</span></footer>`;
   };
 
   /* --- 기관 기록 목록 --- */
@@ -224,7 +245,7 @@
     <div class="org-list">${ORGS.map(o => {
       const g = orgProgress(o);
       return `<a href="#org/${o.id}" class="org-row"><span class="no">${o.no}</span><span class="nm"><b>${esc(o.name)}</b><small>${esc(o.time)}</small>
-        <small class="st">${o.q.length ? `<span class="${g.a >= g.q ? 'ok' : ''}">답변 ${g.a}/${g.q}</span> · ` : ''}<span class="${g.memo ? 'ok' : ''}">메모 ${g.memo ? '✓' : '–'}</span> · 사진 ${g.ph}</small></span><span class="arr">›</span></a>`;
+        <small class="st">${L(o.q).length ? `<span class="${g.a >= g.q ? 'ok' : ''}">답변 ${g.a}/${g.q}</span> · ` : ''}<span class="${g.memo ? 'ok' : ''}">메모 ${g.memo ? '✓' : '–'}</span> · 사진 ${g.ph}</small></span><span class="arr">›</span></a>`;
     }).join('')}</div>`;
 
   /* --- 기관 상세 (기록 화면) --- */
@@ -236,9 +257,9 @@
     <div class="org-head"><span class="no">${o.no}</span><div><h2 class="ph2" style="margin:0">${esc(o.name)}</h2>
       <small class="muted">${esc(o.time)}${o.cn ? ` · <span class="cn">${esc(o.cn)}</span>` : ''}</small></div></div>
     ${o.cn ? `<div class="btn-row"><button class="btn line small" data-act="taxi" data-kind="org" data-id="${o.id}">🚕 기관명 크게 보기</button></div>` : ''}
-    ${o.desc.length ? fold('ℹ️', 'c1', '기관 소개', `${esc(o.en)} · 사진과 주요 특징`, `${o.img ? `<img class="cover" src="${o.img}" alt="" loading="lazy" decoding="async">` : ''}<ul>${o.desc.map(x => `<li>${esc(x)}</li>`).join('')}</ul>`) : ''}
+    ${L(o.desc).length ? fold('ℹ️', 'c1', '기관 소개', `${esc(o.en)} · 사진과 주요 특징`, `${o.img ? `<img class="cover" src="${o.img}" alt="" loading="lazy" decoding="async">` : ''}<ul>${o.desc.map(x => `<li>${esc(x)}</li>`).join('')}</ul>`) : ''}
 
-    ${o.q.length || questions(o).length ? `<h3 class="sec">💬 질의 · 답변</h3>
+    ${L(o.q).length || questions(o).length ? `<h3 class="sec">💬 질의 · 답변</h3>
     ${questions(o).map((x, i) => `<div class="qa-item ${v(`qa:${x.id}:a`).trim() ? 'done' : ''}">
       <div class="q-row"><div class="q"><span>Q${i + 1}</span><span class="q-text">${esc(x.q)}</span></div>
         <button class="q-edit" data-act="q-edit" data-key="${x.key}" aria-label="Q${i + 1} 질문 수정">✏️ 수정</button></div>
@@ -259,12 +280,12 @@
     ${area(`note:${o.id}:insight`, '시사점 · 부산교육 적용', '배울 점, 우리 교육에 적용할 점', 4)}
 
     <h3 class="sec">📷 사진 <small class="muted">${phs.length}장</small></h3>
-    <div class="upload-2">
+    ${RO ? '' : `<div class="upload-2">
       <label class="upload-zone"><span class="ico">📷</span><b>사진 찍기</b><small class="muted">카메라 바로 열기</small>
         <input type="file" accept="image/*" capture="environment" hidden data-upload="${o.id}"></label>
       <label class="upload-zone"><span class="ico">🖼️</span><b>앨범에서 올리기</b><small class="muted">여러 장 선택 가능</small>
         <input type="file" accept="image/*" multiple hidden data-upload="${o.id}"></label>
-    </div>
+    </div>`}
     ${pendingHtml(o.id)}
     <div class="photo-grid">${phs.map(p => `<div class="ph"><img src="${photoUrl(p)}" alt="" loading="lazy" data-act="view">
       <input class="inp" data-photo="${p.id}" value="${esc(p.caption)}" placeholder="사진 설명">
@@ -281,7 +302,8 @@
   const dayDone = n => !!(v(`daily:${n}:summary`).trim() || v(`daily:${n}:insight`).trim() || v(`daily:${n}:issue`).trim());
   const goesTo = t => `<span class="goes">→ 결과보고서 ${t}</span>`;
   pages.daily = p => {
-    const n = Math.min(5, Math.max(1, +p || defaultDay()));
+    if (!T.days.length) return `${reportTabs('daily')}<div class="card"><p>등록된 일정이 없습니다.</p></div>`;
+    const n = Math.min(T.days.length, Math.max(1, +p || defaultDay()));
     const d = T.days[n - 1];
     const visits = T.orgs.filter(o => o.day === n);
     return `${reportTabs('daily')}
@@ -310,19 +332,21 @@
   const weekday = d => '일월화수목금토'[d.getDay()];
   function reportModel() {
     const d = new Date(), M = [];
-    const title = rv('title', `2026년 ${T.title}\n공무국외출장 결과 보고`);
+    const title = rv('title', `${(T.start || String(d.getFullYear())).slice(0, 4)}년 ${T.title}\n공무국외출장 결과 보고`);
     M.push({ t: 'title', text: title });
     M.push({ t: 'date', text: `${d.getFullYear()}. ${d.getMonth() + 1}. ${d.getDate()}.(${weekday(d)}) / ${T.org}` });
     // Ⅰ. 출장 개요
     M.push({ t: 'h1', text: 'Ⅰ. 출장 개요' });
     M.push({ t: 'sq', label: '□ ', text: '목    적' });
-    T.purpose.forEach(p => M.push({ t: 'ci', text: '○ ' + p }));
-    M.push({ t: 'sq', label: '□ ', text: `기    간 : 2026. 11. 29.(일) ~ 12. 3.(목) [${T.nights}]` });
+    L(T.purpose).forEach(p => M.push({ t: 'ci', text: '○ ' + p }));
+    M.push({ t: 'sq', label: '□ ', text: `기    간 : ${rangeDoc()}${T.nights ? ` [${T.nights}]` : ''}` });
     M.push({ t: 'sq', label: '□ ', text: `장    소 : ${T.region}` });
     M.push({ t: 'sq', label: '□ ', text: `출 장 자 : ${T.party || ''}` });
     T.members.forEach(m => M.push({ t: 'ci', text: `○ ${m.role} : ${m.name}` }));
     M.push({ t: 'sq', label: '□ ', text: `방문기관 : ${T.orgs.length}개 기관` });
-    ['상하이', '항저우'].forEach(c => M.push({ t: 'ci', text: `○ (${c}) ` + T.orgs.filter(o => o.city === c).map(o => o.name).join(', ') }));
+    const cities = [...new Set(T.orgs.map(o => o.city).filter(Boolean))];
+    if (cities.length > 1) cities.forEach(c => M.push({ t: 'ci', text: `○ (${c}) ` + T.orgs.filter(o => o.city === c).map(o => o.name).join(', ') }));
+    else if (T.orgs.length) M.push({ t: 'ci', text: '○ ' + T.orgs.map(o => o.name).join(', ') });
     // Ⅱ. 일자별 주요 활동
     M.push({ t: 'h1', text: 'Ⅱ. 일자별 주요 활동' });
     M.push({ t: 'table', id: 'days', widths: [24, 70, 76], head: ['일 자', '주요 일정', '활동 내용'],
@@ -330,15 +354,15 @@
         const sum = linesOf(v(`daily:${x.n}:summary`)), iss = linesOf(v(`daily:${x.n}:issue`));
         let act = sum.length ? sum.join('\n') + (author(`daily:${x.n}:summary`) ? ` (${author(`daily:${x.n}:summary`)})` : '') : MISSING;
         if (iss.length) act += '\n[비고] ' + iss.join(' / ') + (author(`daily:${x.n}:issue`) ? ` (${author(`daily:${x.n}:issue`)})` : '');
-        return [{ text: `${x.n}일차\n${x.label}`, align: 'center', rowId: `rep-day${x.n}` }, x.items.map(i => `${i.t} ${i.what}`).join('\n'), act];
+        return [{ text: `${x.n}일차\n${x.label}`, align: 'center', rowId: `rep-day${x.n}` }, L(x.items).map(i => `${i.t} ${i.what}`).join('\n'), act];
       }) });
     // Ⅲ. 기관별 방문 결과
     M.push({ t: 'h1', text: 'Ⅲ. 기관별 방문 결과' });
     T.orgs.forEach(o => {
-      M.push({ t: 'sq', label: '□ ', text: `${o.no}. ${o.name} (${o.cn})` });
+      M.push({ t: 'sq', label: '□ ', text: `${o.no}. ${o.name}${o.cn ? ` (${o.cn})` : ''}` });
       M.push({ t: 'ci', text: `○ 일    시 : ${o.time}` });
       M.push({ t: 'ci', text: '○ 기관 개요' });
-      o.desc.forEach(x => M.push({ t: 'da', text: '- ' + x }));
+      L(o.desc).forEach(x => M.push({ t: 'da', text: '- ' + x }));
       M.push({ t: 'ci', text: '○ 주요 내용' });
       pushLines(M, 'da', '- ', `note:${o.id}:summary`, MISSING);
       M.push({ t: 'ci', text: '○ 시사점 및 적용 방안' });
@@ -407,6 +431,110 @@
       <p class="muted" style="font-size:.8rem">※ 한글 파일은 공문서 형식(HY헤드라인M·휴먼명조, □·○·- 항목)으로 만들어져 한글에서 바로 고칠 수 있습니다. 사진은 PDF 저장에 함께 들어갑니다.</p></div>
     <div class="sheet k-doc" id="sheet">${reportHtml()}</div>`;
   };
+
+
+  /* =================== EAT: 공지·배너 =================== */
+  const NOTICES = () => L(T.notices).filter(n => n && (n.text || '').trim())
+    .sort((a, b) => (b.pin ? 1 : 0) - (a.pin ? 1 : 0) || String(b.date || '').localeCompare(String(a.date || '')));
+  function banners() {
+    if (EAT.preview) return `<div class="banner prev">👀 관리자 미리보기 (저장 전 내용) <button class="btn small" data-act="end-preview">미리보기 끝내기</button></div>`;
+    if (T._status === 'archived') return `<div class="banner arch">🗄️ 지난 여행입니다. 기록은 볼 수만 있습니다. <a href="#trips">다른 여행 보기 ›</a></div>`;
+    return '';
+  }
+  function noticeCard() {
+    const ns = NOTICES(); if (!ns.length) return '';
+    return `<a class="card notice-card" href="#notices"><b>📢 공지</b>${ns.slice(0, 2).map(n => `<span>${n.pin ? '📌 ' : ''}${esc(n.text).split('\n')[0]}</span>`).join('')}${ns.length > 2 ? `<small>공지 ${ns.length}개 모두 보기 ›</small>` : ''}</a>`;
+  }
+
+  /* =================== EAT: 더보기 =================== */
+  const PHRASE_N = () => L(T.phrases).reduce((n, x) => n + L(x && x.items).length, 0);
+  const phaseLabel = t => {
+    if (t.status === 'archived') return ['arch', '지난 여행'];
+    const ph = EAT.phase(t);
+    if (ph === 'soon') { const dd = Math.round((dOf(t.start_date) - dOf(EAT.today)) / 86400000); return ['soon', `D-${dd}`]; }
+    return ph === 'now' ? ['now', '진행 중'] : ['done', '완료'];
+  };
+  pages.more = () => `<h2 class="ph2">☰ 더보기</h2>
+    <div class="more-grid">
+      <a href="#trips"><span class="ico">🧳</span><b>여행 목록</b><small>${EAT.list.length}개 여행 · 다른 여행 보기</small></a>
+      <a href="#notices"><span class="ico">📢</span><b>공지사항</b><small>${NOTICES().length ? `${NOTICES().length}개` : '새 공지 없음'}</small></a>
+      <a href="#gallery"><span class="ico">🖼️</span><b>사진 갤러리</b><small>이번 여행 사진 ${PH.length}장</small></a>
+      <a href="#check"><span class="ico">✅</span><b>준비물 체크</b><small>${L(T.prep).length}개 항목</small></a>
+      <a href="#cn"><span class="ico">🗣️</span><b>${esc(T.langName || '현지어')} 회화</b><small>${PHRASE_N() ? `${PHRASE_N()}개 문장 · 듣기·크게 보기` : '등록된 표현 없음'}</small></a>
+      <a href="#" data-act="name"><span class="ico">✍️</span><b>기록자 이름</b><small>${esc(myName() || '설정하기')}</small></a>
+    </div>
+    <div class="card eat-about"><b>EAT</b> · <b>E</b>ducation · <b>A</b>rtificial Intelligence · <b>T</b>ravel<br><span class="muted">교육 출장 안내·기록·보고를 한곳에서. 여행마다 일정·기관·회화·보고서가 자동으로 바뀝니다.</span></div>
+    <a class="admin-link" href="#admin">🔐 관리자</a>`;
+
+  pages.trips = () => {
+    const list = EAT.list.slice().sort((a, b) => String(b.start_date || '').localeCompare(String(a.start_date || '')));
+    return `<a class="back" href="#more">‹ 더보기</a><h2 class="ph2">🧳 여행 목록</h2><p class="muted">여행을 고르면 그 여행의 일정·기관·회화·보고서로 바뀝니다.</p>
+    <div class="trip-list">${list.map(t => {
+      const d = t.data || {}; const [cls, lab] = phaseLabel(t); const curT = t.id === T.id;
+      return `<div class="trip-card ${curT ? 'cur' : ''}"><div class="trip-top"><span class="chip ${cls}">${lab}</span>${t.featured ? '<span class="chip feat">대표</span>' : ''}${curT ? '<span class="chip curc">지금 보는 여행</span>' : ''}</div>
+        <b>${esc(t.title)}</b><small>${esc([d.region, t.start_date ? `${ymdS(t.start_date)} ~ ${mdS(t.end_date)}` : ''].filter(Boolean).join(' · '))}</small>
+        ${curT ? '' : `<button class="btn small" data-act="trip" data-id="${esc(t.id)}">이 여행 보기 ›</button>`}</div>`;
+    }).join('') || '<p class="muted">등록된 여행이 없습니다.</p>'}</div>`;
+  };
+  pages.notices = () => `<a class="back" href="#more">‹ 더보기</a><h2 class="ph2">📢 공지사항</h2>
+    ${NOTICES().map(n => `<div class="card notice ${n.pin ? 'pin' : ''}">${n.pin ? '<span class="chip feat">📌 고정</span> ' : ''}<small class="muted">${esc(n.date || '')}</small><p>${nl2br(n.text)}</p></div>`).join('') || '<div class="card"><p class="muted">등록된 공지가 없습니다.</p></div>'}`;
+  pages.gallery = () => {
+    const groups = ORGS.map(o => ({ o, ps: PH.filter(p => p.org === o.id) })).filter(g => g.ps.length);
+    return `<a class="back" href="#more">‹ 더보기</a><h2 class="ph2">🖼️ 사진 갤러리 <small class="muted">${PH.length}장</small></h2>
+    ${groups.map(g => `<h3 class="sec">${esc(g.o.name)} <small class="muted">${g.ps.length}장</small></h3><div class="gal">${g.ps.map(p => `<figure><img src="${photoUrl(p)}" alt="${esc(p.caption || g.o.name)}" loading="lazy" decoding="async" data-act="view"><figcaption>${esc(p.caption || '')}</figcaption></figure>`).join('')}</div>`).join('')
+      || '<div class="card"><p class="muted">아직 사진이 없습니다. \'기관 기록\'에서 사진을 올리면 여기에 모입니다.</p></div>'}`;
+  };
+  const CK = 'eat-check-' + T.id;
+  pages.check = () => {
+    const c = ls.get(CK, {}); const items = L(T.prep); const done = items.filter((_, i) => c[i]).length;
+    return `<a class="back" href="#more">‹ 더보기</a><h2 class="ph2">✅ 준비물 체크 <small class="muted">${done}/${items.length}</small></h2><p class="muted">이 휴대폰에만 저장됩니다.</p>
+    <div class="card check-list">${items.map((x, i) => `<label class="ck ${c[i] ? 'on' : ''}"><input type="checkbox" data-check="${i}" ${c[i] ? 'checked' : ''}><span>${esc(x)}</span></label>`).join('') || '<p class="muted">등록된 준비물이 없습니다.</p>'}</div>`;
+  };
+  /* =================== EAT: 관리자 (필요할 때만 불러옴) =================== */
+  let adminLoading = false;
+  pages.admin = p => {
+    if (window.EATADMIN) return window.EATADMIN.view(p);
+    if (!adminLoading) {
+      adminLoading = true;
+      const s = document.createElement('script'); s.src = 'js/admin.js?v=' + (window.EAT_V || '1');
+      s.onload = () => { if (/^#admin/.test(location.hash)) render(true); };
+      s.onerror = () => { adminLoading = false; toast('관리자 화면을 불러오지 못했습니다. 인터넷을 확인해 주세요.'); };
+      document.head.appendChild(s);
+    }
+    return '<div class="card"><p>🔐 관리자 화면을 불러오는 중…</p></div>';
+  };
+
+  /* =================== EAT: 최신 여행 정보 받아 오기 =================== */
+  // 가벼운 목록을 먼저 받고, 바뀐 여행만 내용을 받아 휴대폰에 보관. 보고 있는 여행이 바뀌었으면 다시 연다.
+  let reloadPending = false;
+  async function syncTrips() {
+    if (!READY) return;
+    try {
+      const light = await sb('/rest/v1/trips?select=id,title,start_date,end_date,status,featured,updated_at&order=start_date.desc');
+      if (!Array.isArray(light) || !light.length) return; // 아직 등록 전이면 기본 데이터 유지
+      const cache = ls.get('eat-trips-v1', { list: [] });
+      const old = new Map(L(cache.list).map(t => [t.id, t]));
+      const need = light.filter(t => !old.has(t.id) || old.get(t.id).updated_at !== t.updated_at || !old.get(t.id).data).map(t => t.id);
+      let full = [];
+      if (need.length) full = await sb(`/rest/v1/trips?select=id,data&id=in.(${need.map(x => encodeURIComponent(x)).join(',')})`);
+      const fm = new Map(L(full).map(t => [t.id, t.data]));
+      const list = light.map(t => Object.assign({}, t, { data: fm.get(t.id) || (old.get(t.id) || {}).data || {} }));
+      ls.set('eat-trips-v1', { at: Date.now(), list });
+      EAT.list = list;
+      if (EAT.preview) return;
+      const row = list.find(t => t.id === T.id);
+      const changed = !row || row.updated_at !== (EAT.current.updated_at || '');
+      if (changed) {
+        if (isTyping()) { reloadPending = true; return; }
+        toast('새 여행 정보를 적용합니다…', 1500); setTimeout(() => location.reload(), 700);
+      } else if (cur === 'trips' || cur === 'more') render(false);
+    } catch (e) { /* 오프라인: 보관한 목록 사용 */ }
+  }
+  function switchTrip(id) {
+    try { localStorage.setItem('eat-trip', id); localStorage.removeItem('eat-preview'); } catch (e) { /* ignore */ }
+    const u = new URL(location.href); u.searchParams.delete('trip'); u.hash = 'home'; location.replace(u.toString()); location.reload();
+  }
+
 
   /* 설정 안 됨 화면 */
   const setupPage = () => `<div class="card accent"><h3>⚙️ 저장 서버(Supabase) 연결이 필요합니다</h3>
@@ -500,22 +628,23 @@
   const cnHit = (it, q) => !q || it.some(x => x.toLowerCase().includes(q));
   const cnNorm = t => String(t).normalize('NFD').replace(/[\u0300-\u036f]/g, '').normalize('NFC').toLowerCase(); // 병음 성조 무시
   pages.cn = () => {
-    const sets = T.phrases.map((set, si) => `<section class="card ph-set" id="cn-${set.id}"><h3>${set.ico} ${esc(set.t)}</h3><ul class="ph-list">${set.items.map((it, ii) => `<li class="ph-row" data-h="${esc(cnNorm(it.join(' ')))}">
+    if (!L(T.phrases).length) return `<h2 class="ph2">🗣️ 현지 회화</h2><div class="card"><p class="muted">이 여행에는 등록된 회화가 없습니다.</p></div>`;
+    const sets = L(T.phrases).map((set, si) => `<section class="card ph-set" id="cn-${set.id}"><h3>${set.ico} ${esc(set.t)}</h3><ul class="ph-list">${L(set.items).map((it, ii) => `<li class="ph-row" data-h="${esc(cnNorm(it.join(' ')))}">
           <button class="ph-main" data-act="cn-big" data-s="${si}" data-i="${ii}" aria-label="${esc(it[0])} 크게 보기">
             <span class="ph-ko">${esc(it[0])}</span><span class="ph-zh cn">${esc(it[1])}</span>
             <span class="ph-py">${esc(it[2])} · <b>${esc(it[3])}</b></span></button>
-          <button class="ph-say" data-act="say" data-s="${si}" data-i="${ii}" aria-label="중국어로 듣기">🔊</button></li>`).join('')}</ul></section>`).join('');
+          <button class="ph-say" data-act="say" data-s="${si}" data-i="${ii}" aria-label="${esc(T.langName || '현지어')}로 듣기">🔊</button></li>`).join('')}</ul></section>`).join('');
     // 입력칸은 다시 그리지 않고 목록만 숨김/표시 → 한글 조합(ㅎ+ㅗ+ㅏ=화)이 끊기지 않음
     setTimeout(cnFilter, 0);
-    return `<h2 class="ph2">🗣️ 중국어 회화</h2>
-    <p class="muted">문장을 누르면 크게 띄워 보여 줄 수 있고, 🔊를 누르면 중국어로 읽어 줍니다.</p>
+    return `<h2 class="ph2">🗣️ ${esc(T.langName || '현지어')} 회화</h2>
+    <p class="muted">문장을 누르면 크게 띄워 보여 줄 수 있고, 🔊를 누르면 ${esc(T.langName || '현지어')}로 읽어 줍니다.</p>
     <input class="inp" id="cnq" type="search" placeholder="찾기 (예: 화장실, 계산, 사진)" value="${esc(cnQuery)}" autocomplete="off" enterkeyhint="search">
-    <div class="org-jump ph-jump">${T.phrases.map(x => `<button class="btn small line" data-act="cn-jump" data-id="${x.id}">${x.ico} ${esc(x.t)}</button>`).join('')}</div>
+    <div class="org-jump ph-jump">${L(T.phrases).map(x => `<button class="btn small line" data-act="cn-jump" data-id="${x.id}">${x.ico} ${esc(x.t)}</button>`).join('')}</div>
     ${sets}
     <div class="card muted" id="cnEmpty" hidden>찾는 문장이 없습니다. 다른 말로 찾아 보세요.</div>
-    <div id="cnExtra"><section class="card"><h3>🔢 숫자 · 돈</h3><div class="ph-num">${T.numbers.map(n => `<div><b>${esc(n[0])}</b><span class="cn">${esc(n[1])}</span><small>${esc(n[3])}</small></div>`).join('')}</div></section>
-    <section class="card"><h3>💡 알아두면 좋은 팁</h3>${T.cnTips.map(t => `<p><b>${esc(t[0])}</b><br>${esc(t[1])}</p>`).join('')}
-    <p class="muted" style="font-size:.85rem">※ 한글 발음은 가까운 소리로 적은 것입니다. 성조가 중요하니 🔊로 들어 보세요.</p></section></div>`;
+    <div id="cnExtra">${L(T.numbers).length ? `<section class="card"><h3>🔢 숫자 · 돈</h3><div class="ph-num">${L(T.numbers).map(n => `<div><b>${esc(n[0])}</b><span class="cn">${esc(n[1])}</span><small>${esc(n[3])}</small></div>`).join('')}</div></section>` : ''}
+    ${L(T.cnTips).length ? `<section class="card"><h3>💡 알아두면 좋은 팁</h3>${L(T.cnTips).map(t => `<p><b>${esc(t[0])}</b><br>${esc(t[1])}</p>`).join('')}
+    <p class="muted" style="font-size:.85rem">※ 한글 발음은 가까운 소리로 적은 것입니다. 🔊로 들어 보세요.</p></section>` : ''}</div>`;
   };
   function cnFilter() {
     const q = cnNorm(cnQuery.trim());
@@ -532,10 +661,11 @@
   function speakCn(text) {
     const sy = window.speechSynthesis;
     if (!sy || typeof SpeechSynthesisUtterance === 'undefined') { toast('이 휴대폰은 읽어주기를 지원하지 않아요. 화면을 보여 주세요'); return; }
+    const LANG = T.speechLang || 'zh-CN', PRE = LANG.split('-')[0];
     const u = new SpeechSynthesisUtterance(text.replace(/·/g, '，'));
-    u.lang = 'zh-CN'; u.rate = 0.85;
-    const v = sy.getVoices().find(x => /^zh[-_](CN|Hans)/i.test(x.lang)) || sy.getVoices().find(x => /^zh/i.test(x.lang));
-    if (v) u.voice = v; else if (sy.getVoices().length) toast('중국어 음성이 없으면 소리가 다르게 나올 수 있어요');
+    u.lang = LANG; u.rate = 0.85;
+    const vs = sy.getVoices(); const v = vs.find(x => x.lang.replace('_', '-').toLowerCase() === LANG.toLowerCase()) || vs.find(x => x.lang.toLowerCase().startsWith(PRE.toLowerCase()));
+    if (v) u.voice = v; else if (vs.length) toast(`${T.langName || '현지어'} 음성이 없으면 소리가 다르게 나올 수 있어요`);
     sy.cancel(); sy.speak(u);
   }
 
@@ -550,13 +680,14 @@
     const same = route === lastRoute;
     const openIdx = same ? $$('details', app).map((d, i) => d.open ? i : -1).filter(i => i >= 0) : [];
     const y = same ? window.scrollY : 0;
-    const needDb = ['orgs', 'org', 'daily', 'report'].includes(cur);
+    const needDb = ['orgs', 'org', 'daily', 'report', 'admin'].includes(cur);
     app.innerHTML = needDb && !READY ? setupPage() : pages[cur](param);
     if (same) { const ds = $$('details', app); openIdx.forEach(i => { if (ds[i]) ds[i].open = true; }); window.scrollTo(0, y); }
     lastRoute = route;
-    const navOf = { org: 'orgs', daily: 'report', report: 'report' }; // 일일보고·결과보고서는 '보고' 탭 하나
+    const navOf = { org: 'orgs', daily: 'report', report: 'report', trips: 'more', notices: 'more', gallery: 'more', check: 'more', admin: 'more' };
     $$('.bottom-nav a').forEach(a => a.classList.toggle('on', a.dataset.nav === (navOf[cur] || cur)));
     growAll();
+    if (cur === 'admin' && window.EATADMIN && READY) window.EATADMIN.after(param);
     if (animate) { app.classList.remove('page-in'); requestAnimationFrame(() => app.classList.add('page-in')); } // 강제 재계산 없이 애니메이션 재시작
   }
   function grow(t) { t.style.height = 'auto'; t.style.height = Math.max(t.scrollHeight + 4, 90) + 'px'; }
@@ -574,7 +705,7 @@
     row.scrollIntoView({ block: 'center' }); // 즉시 이동 (배경 새로고침이 와도 위치 유지)
     row.classList.remove('hl'); requestAnimationFrame(() => row.classList.add('hl'));
   }
-  window.addEventListener('hashchange', () => { render(true); window.scrollTo(0, 0); scrollAnchor(); if (READY) refresh(); });
+  window.addEventListener('hashchange', () => { if (reloadPending) { location.reload(); return; } render(true); window.scrollTo(0, 0); scrollAnchor(); if (READY) { refresh(); if (cur === 'trips' || cur === 'more') syncTrips(); } });
 
   /* =================== 이벤트 =================== */
   app.addEventListener('input', e => {
@@ -588,10 +719,11 @@
       return;
     }
     if (el.id === 'cnq') { cnQuery = el.value; cnFilter(); return; }
-    if (el.id === 'cny') { const n = parseFloat(el.value.replace(/,/g, '')); $('#krwOut').textContent = isNaN(n) ? '' : '= ' + Math.round(n * T.rate).toLocaleString('ko-KR') + '원'; }
+    if (el.id === 'cny') { const n = parseFloat(el.value.replace(/,/g, '')); $('#krwOut').textContent = isNaN(n) ? '' : '= ' + Math.round(n * (CUR ? +CUR.rate : 0)).toLocaleString('ko-KR') + '원'; }
   });
   app.addEventListener('change', e => {
     const el = e.target;
+    if (el.dataset.check != null) { const c = ls.get(CK, {}); c[el.dataset.check] = el.checked; ls.set(CK, c); el.closest('.ck').classList.toggle('on', el.checked); const h = $('h2 small', app); if (h) h.textContent = `${Object.values(c).filter(Boolean).length}/${L(T.prep).length}`; }
     if (el.dataset.upload && el.files.length) { const fs = Array.from(el.files); el.value = ''; upload(fs, el.dataset.upload); }
   });
   document.addEventListener('click', async e => {
@@ -616,16 +748,18 @@
       let cn, addr, ph, ko;
       if (el.dataset.kind === 'hotel') { const h = T.hotels[+el.dataset.i]; cn = h.cn; addr = h.cnAddr; ph = h.tel; ko = h.ko; }
       else { const o = orgById(el.dataset.id); cn = o.cn; ko = o.name; }
-      $('#taxi').innerHTML = `<div class="hint">기사님께 보여주세요<br><span class="cn">请带我去这里，谢谢！</span></div><div class="cn-big cn">${esc(cn)}</div>${addr ? `<div class="cn-addr cn">${esc(addr)}</div>` : ''}${ph ? `<a class="big" href="tel:${tel(ph)}">☎ ${esc(ph)}</a>` : ''}<div class="muted" style="margin:12px 0 24px">${esc(ko)}</div><button class="btn" data-act="taxi-close" style="min-width:60%">닫기</button>`;
+      $('#taxi').innerHTML = `<div class="hint">기사님께 보여주세요${T.taxiPhrase ? `<br><span class="cn">${esc(T.taxiPhrase)}</span>` : ''}</div><div class="cn-big cn">${esc(cn)}</div>${addr ? `<div class="cn-addr cn">${esc(addr)}</div>` : ''}${ph ? `<a class="big" href="tel:${tel(ph)}">☎ ${esc(ph)}</a>` : ''}<div class="muted" style="margin:12px 0 24px">${esc(ko)}</div><button class="btn" data-act="taxi-close" style="min-width:60%">닫기</button>`;
       $('#taxi').classList.add('on'); return;
     }
-    if (a === 'say') { const it = T.phrases[+el.dataset.s].items[+el.dataset.i]; speakCn(it[1]); return; }
+    if (a === 'say') { const it = L(T.phrases)[+el.dataset.s].items[+el.dataset.i]; speakCn(it[1]); return; }
     if (a === 'cn-jump') { const sec = document.getElementById('cn-' + el.dataset.id); if (sec) sec.scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
     if (a === 'cn-big') {
-      const it = T.phrases[+el.dataset.s].items[+el.dataset.i];
+      const it = L(T.phrases)[+el.dataset.s].items[+el.dataset.i];
       $('#taxi').innerHTML = `<div class="hint">${esc(it[0])}</div><div class="cn-big cn">${esc(it[1])}</div><div class="cn-addr">${esc(it[2])}<br><b>${esc(it[3])}</b></div><div class="btn-row" style="justify-content:center"><button class="btn orange" data-act="say" data-s="${el.dataset.s}" data-i="${el.dataset.i}">🔊 듣기</button><button class="btn" data-act="taxi-close">닫기</button></div>`;
       $('#taxi').classList.add('on'); return;
     }
+    if (a === 'trip') { switchTrip(el.dataset.id); return; }
+    if (a === 'end-preview') { try { localStorage.removeItem('eat-preview'); localStorage.removeItem('eat-trip'); } catch (e2) { /* ignore */ } location.hash = 'admin'; location.reload(); return; }
     if (a === 'taxi-close') { $('#taxi').classList.remove('on'); return; }
     if (a === 'view') { $('#viewer img').src = el.src; $('#viewer').classList.add('on'); return; }
     if (a === 'q-add') {
@@ -660,7 +794,7 @@
     if (a === 'hwpx') { // 공문서 형식 한글 파일 만들기
       await push();
       try {
-        if (!HEADER) HEADER = await (await fetch('hwpx/header.xml?v=31')).text();
+        if (!HEADER) HEADER = await (await fetch('hwpx/header.xml?v=32')).text();
         const r = reportModel();
         const bytes = HWPX.build(r.model, HEADER, { title: r.title, creator: myName() || T.org });
         const aEl = document.createElement('a');
@@ -684,14 +818,16 @@
 
   /* =================== 한국·중국 시계 (기기 시간대와 무관하게 정확) =================== */
   const clkFmt = tz => { try { return new Intl.DateTimeFormat('en-GB', { timeZone: tz, hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }); } catch (e) { return null; } };
-  const fKR = clkFmt('Asia/Seoul'), fCN = clkFmt('Asia/Shanghai');
+  const LOCAL_TZ = T.tz && T.tz.zone && T.tz.zone !== 'Asia/Seoul' ? T.tz.zone : null;
+  const fKR = clkFmt('Asia/Seoul'), fCN = LOCAL_TZ ? clkFmt(LOCAL_TZ) : null;
+  { const c = $('.clk.cn'); if (c) { if (!LOCAL_TZ) c.hidden = true; else $('.lb', c).textContent = (T.tz.name || '현지').slice(0, 4); } }
   function clockParts(f, offsetH) {
     if (f) return f.format(new Date()).split(':');
     const d = new Date(Date.now() + (offsetH * 60 + new Date().getTimezoneOffset()) * 60000);
     return [d.getHours(), d.getMinutes(), d.getSeconds()].map(pad);
   }
   // 시계 숫자만 글자로 바꿔 끼움 (매초 HTML을 새로 만들지 않아 가벼움)
-  const CLK = [['#clkKR', fKR, 9], ['#clkCN', fCN, 8]].map(([sel, f, off]) => {
+  const CLK = [['#clkKR', fKR, 9]].concat(LOCAL_TZ ? [['#clkCN', fCN, 8]] : []).map(([sel, f, off]) => {
     const el = $(sel); if (!el) return null;
     el.textContent = ''; const hm = document.createTextNode(''); const s = document.createElement('small');
     el.append(hm, s); return { f, off, hm, s, lastHm: '' };
@@ -703,9 +839,15 @@
   tick(); setInterval(tick, 1000);
   document.addEventListener('visibilitychange', tick);
 
+  // 관리자 화면(js/admin.js)에서 쓰는 공용 도구
+  window.EATAPP = { sb, headers, BASE, CFG, READY, esc, nl2br, toast, render: () => render(false), uuid, resize, ls, L, ymdS, mdS, switchTrip, myName,
+    get T() { return T; }, get EAT() { return EAT; } };
+
   /* =================== 시작 =================== */
   setFs(document.documentElement.dataset.fs || '1'); // 기본: 가장 작은 글씨
+  { const hl = $('.home-link'); if (hl) hl.innerHTML = `<b>${esc(T.short || T.title)}</b><small class="eat-tag">EAT · 교육 출장</small>`; document.title = `EAT · ${T.short || T.title}`;
+    const cnTab = $('.bottom-nav a[data-nav="cn"]'); if (cnTab) { if (!PHRASE_N()) cnTab.hidden = true; else cnTab.lastChild.textContent = (T.langName || '회화').slice(0, 4); } }
   showWho(); syncStatus(); render(true); scrollAnchor();
-  if (READY) { refresh().then(() => push()); if (!myName()) openName(); }
+  if (READY) { refresh().then(() => push()); syncTrips(); if (!myName() && !/^#admin/.test(location.hash)) openName(); }
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 })();

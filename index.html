@@ -4,26 +4,27 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#2f3a66">
+<meta name="description" content="EAT · Education · Artificial Intelligence · Travel – 교육 출장 안내·기록·보고">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="상하이 출장">
+<meta name="apple-mobile-web-app-title" content="EAT">
 <meta name="robots" content="noindex, nofollow">
-<title>상하이·항저우 출장</title>
+<title>EAT · 교육 출장</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon-180.png">
-<link rel="stylesheet" href="css/style.css?v=31">
+<link rel="stylesheet" href="css/style.css?v=32">
 <script>try{var f=localStorage.getItem('tm-fs-v2');if(f)document.documentElement.dataset.fs=f;}catch(e){}</script>
 </head>
 <body>
 <header class="topbar">
-  <a class="emblem" href="#home" data-act="home" aria-label="처음 화면으로"><img src="img/logo-emblem.jpg" alt="부산광역시교육청" width="42" height="42"></a>
+  <a class="emblem eat-logo" href="#home" data-act="home" aria-label="EAT 처음 화면으로"><img src="img/eat-logo.svg" alt="EAT · Education · Artificial Intelligence · Travel" width="46" height="46"></a>
   <div class="brand">
-    <a class="home-link" href="#home" data-act="home"><b>상하이·항저우 출장</b></a>
+    <a class="home-link" href="#home" data-act="home"><b>교육 출장</b></a>
     <button class="who" data-act="name" id="who">기록자 설정</button>
   </div>
   <div class="clocks" role="timer" aria-label="현재 시각">
     <div class="clk"><span class="lb">한국</span><b id="clkKR">--:--</b></div>
-    <div class="clk cn"><span class="lb">중국</span><b id="clkCN">--:--</b></div>
+    <div class="clk cn"><span class="lb">현지</span><b id="clkCN">--:--</b></div>
   </div>
   <div class="fs-btns" role="group" aria-label="글자 크기">
     <button data-fs="1" aria-label="보통 글씨">가</button>
@@ -39,7 +40,8 @@
   <a href="#home" data-nav="home"><span class="ico">🗓️</span>일정</a>
   <a href="#orgs" data-nav="orgs"><span class="ico">✏️</span>기관 기록</a>
   <a href="#daily" data-nav="report"><span class="ico">📄</span>보고</a>
-  <a href="#cn" data-nav="cn"><span class="ico">🗣️</span>중국어</a>
+  <a href="#cn" data-nav="cn"><span class="ico">🗣️</span>회화</a>
+  <a href="#more" data-nav="more"><span class="ico">☰</span>더보기</a>
 </nav>
 
 <div class="sheet-modal" id="nameModal" role="dialog" aria-modal="true" aria-labelledby="nmTitle">
@@ -54,9 +56,11 @@
 <div class="viewer" id="viewer"><img alt=""></div>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-<script src="js/config.js?v=31"></script>
-<script src="js/data.js?v=31"></script>
-<script src="js/hwpx.js?v=31"></script>
-<script src="js/app.js?v=31"></script>
+<script src="js/config.js?v=32"></script>
+<script>window.EAT_V="33";</script>
+<script src="js/data.js?v=32"></script>
+<script src="js/boot.js?v=32"></script>
+<script src="js/hwpx.js?v=32"></script>
+<script src="js/app.js?v=32"></script>
 </body>
 </html>
