@@ -531,7 +531,8 @@
       // 시각만 다르고 내용이 같으면(처음 방문해 기본 데이터로 연 경우 등) 다시 열지 않음 → 첫 화면이 두 번 뜨지 않게
       const canon = v => Array.isArray(v) ? '[' + v.map(canon).join(',') + ']' : v && typeof v === 'object' ? '{' + Object.keys(v).sort().map(k => JSON.stringify(k) + ':' + canon(v[k])).join(',') + '}' : JSON.stringify(v === undefined ? null : v);
       let changed = !row || row.updated_at !== (EAT.current.updated_at || '');
-      if (changed && row && canon(row.data || {}) === canon(EAT.current.data || {})) { changed = false; EAT.current.updated_at = row.updated_at; }
+      const bare = d => Object.assign({}, d || {}, { id: null, _status: null }); // 여행 코드 칸 유무 차이는 무시
+      if (changed && row && canon(bare(row.data)) === canon(bare(EAT.current.data))) { changed = false; EAT.current.updated_at = row.updated_at; }
       if (changed) {
         if (isTyping()) { reloadPending = true; return; }
         toast('새 여행 정보를 적용합니다…', 1500); setTimeout(() => location.reload(), 700);
@@ -679,7 +680,7 @@
 
   /* =================== 라우터 =================== */
   let cur = 'home';
-  let lastRoute = '';
+  let lastRoute = '', lastHtml = '';
   function render(animate) {
     const route = location.hash.replace(/^#/, '') || 'home';
     const [page, param] = route.split('/');
@@ -689,7 +690,11 @@
     const openIdx = same ? $$('details', app).map((d, i) => d.open ? i : -1).filter(i => i >= 0) : [];
     const y = same ? window.scrollY : 0;
     const needDb = ['orgs', 'org', 'daily', 'report', 'admin'].includes(cur);
-    app.innerHTML = needDb && !READY ? setupPage() : pages[cur](param);
+    const html = needDb && !READY ? setupPage() : pages[cur](param);
+    // 같은 화면을 다시 그리는데 내용이 똑같으면 화면을 건드리지 않음 (불필요한 화면 재계산 생략 → 더 빠름)
+    if (same && animate === false && cur !== 'admin' && html === lastHtml) return; // 사용자 동작(render())은 항상 다시 그림
+    lastHtml = html;
+    app.innerHTML = html;
     if (same) { const ds = $$('details', app); openIdx.forEach(i => { if (ds[i]) ds[i].open = true; }); window.scrollTo(0, y); }
     lastRoute = route;
     const navOf = { org: 'orgs', daily: 'report', report: 'report', trips: 'more', notices: 'more', gallery: 'more', check: 'more', admin: 'more' };
@@ -803,7 +808,7 @@
       await push();
       try {
         if (!window.HWPX) await new Promise((res, rej) => { const s = document.createElement('script'); s.src = 'js/hwpx.js?v=' + (window.EAT_V || '1'); s.onload = res; s.onerror = rej; document.head.appendChild(s); }); // 필요할 때만 불러옴
-        if (!HEADER) HEADER = await (await fetch('hwpx/header.xml?v=37')).text();
+        if (!HEADER) HEADER = await (await fetch('hwpx/header.xml?v=38')).text();
         const r = reportModel();
         const bytes = window.HWPX.build(r.model, HEADER, { title: r.title, creator: myName() || T.org });
         const aEl = document.createElement('a');
